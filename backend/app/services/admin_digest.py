@@ -154,7 +154,13 @@ async def build_digest(db: AsyncSession, days: int) -> dict:
                 "SELECT count(*) FROM problem_reports WHERE claimed_by_user_id IS NOT NULL AND resolved_at IS NULL "
                 "AND status NOT IN ('flagged', 'cancelled')",
             ),
-            "auto_hidden": await _scalar(db, "SELECT count(*) FROM problem_reports WHERE status = 'flagged'"),
+            # Admin "hide" also sets status='flagged' but resolves the flags, so only count
+            # reports still awaiting review (unresolved flags), not ones already handled.
+            "auto_hidden": await _scalar(
+                db,
+                "SELECT count(*) FROM problem_reports pr WHERE pr.status = 'flagged' AND EXISTS "
+                "(SELECT 1 FROM problem_report_flags f WHERE f.report_id = pr.id AND f.resolved_at IS NULL)",
+            ),
         },
         "tasks": {
             "open_reports": await _scalar(db, "SELECT count(*) FROM marketplace_reports WHERE status = 'open'"),
