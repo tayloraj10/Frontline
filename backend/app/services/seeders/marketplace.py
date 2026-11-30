@@ -213,7 +213,7 @@ class MarketplaceSeeder(Seeder):
     @staticmethod
     async def _add_test_card(db: AsyncSession, result: SeedResult, u: dict) -> None:
         """Gives the fake customer a Stripe test customer with Stripe's test Visa, so taking their jobs can be tried.
-        Always the test-mode account and the test-mode columns, whatever STRIPE_MODE is, so seeding can never
+        Always the test-mode account and the test-mode columns, whatever STRIPE_LIVE is, so seeding can never
         touch live Stripe. Skipped when no test key is set (manual payouts need no card)."""
         key = stripe_mode.secret_key("test")
         if not key:

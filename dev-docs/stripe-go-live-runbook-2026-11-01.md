@@ -72,7 +72,7 @@ Then use "Send test webhook" on the endpoint: expect **200**. 400 means wrong se
 ## 2. Keys to copy and where they go
 
 ### Railway, backend service (add the live set next to the test set, then redeploy)
-Since migration 168 the backend holds both key sets and `STRIPE_MODE` picks one (`backend/app/services/stripe_mode.py`). Move the current sandbox values into the `STRIPE_TEST_*` names first, then add the live ones.
+Since migration 168 the backend holds both key sets and `STRIPE_LIVE` picks one (`true` live, `false` or unset test) (`backend/app/services/stripe_mode.py`). Move the current sandbox values into the `STRIPE_TEST_*` names first, then add the live ones.
 
 | Variable | Value |
 |---|---|
@@ -82,7 +82,7 @@ Since migration 168 the backend holds both key sets and `STRIPE_MODE` picks one 
 | `STRIPE_LIVE_CONNECT_WEBHOOK_SECRET` | signing secret of the live Connect endpoint (leave empty if one endpoint receives both) |
 | `STRIPE_LIVE_PRICE_ID_INDIVIDUAL` | live individual price id |
 | `STRIPE_LIVE_PRICE_ID_GROUP` | live group price id |
-| `STRIPE_MODE` | `test` until you are ready, then `live` |
+| `STRIPE_LIVE` | `false` until you are ready, then `true` |
 | `FRONTEND_URL` | `https://www.frontlinemaps.com` (no trailing slash needed). Stripe return and refresh links are built from it. A wrong value sends users to the wrong site |
 | `ADMIN_API_SECRET` | already set, must equal the value on the frontend |
 | `CORS_ORIGINS` | already set, must include the live frontend origin |
@@ -145,7 +145,7 @@ Do all of this with `payments_enabled` off and admin preview on.
 ## 7. Rollback
 
 - First move: set `payments_enabled` = off. Money features hide, nothing in Stripe is lost.
-- To go back to sandbox: set `STRIPE_MODE=test` in Railway and redeploy. Nothing is deleted: live customers, Connect accounts and subscriptions come back when you set `live` again. Live webhooks keep being accepted and are applied in live mode while you are on test. While on test, real users' live Plus does not show, so prefer the `payments_enabled` switch if real users have paid.
+- To go back to sandbox: set `STRIPE_LIVE=false` in Railway and redeploy. Nothing is deleted: live customers, Connect accounts and subscriptions come back when you set `true` again. Live webhooks keep being accepted and are applied in live mode while you are on test. While on test, real users' live Plus does not show, so prefer the `payments_enabled` switch if real users have paid.
 - Incident steps: `payments-incident-runbook.md`.
 
 ## 8. Known open items that affect launch

@@ -7,6 +7,15 @@ import { Card } from "@/components/ui/Card";
 import { mk } from "@/lib/marketplace";
 import { inNativeApp } from "@/lib/nativeApp";
 
+/** Sends the person to Stripe's hosted page to save a card. Adding a new card also replaces the old one. */
+export async function startCardSetup(returnPath: string) {
+  const { url } = await mk<{ url: string }>("/payments/card/setup", {
+    method: "POST",
+    body: { return_path: returnPath, from_app: inNativeApp() },
+  });
+  window.location.href = url;
+}
+
 /** Shown before the job form when the customer has no saved card. Stripe hosts the card entry. */
 export default function AddCardPrompt({ returnPath }: { returnPath: string }) {
   const [busy, setBusy] = useState(false);
@@ -16,11 +25,7 @@ export default function AddCardPrompt({ returnPath }: { returnPath: string }) {
     setBusy(true);
     setError(null);
     try {
-      const { url } = await mk<{ url: string }>("/payments/card/setup", {
-        method: "POST",
-        body: { return_path: returnPath, from_app: inNativeApp() },
-      });
-      window.location.href = url;
+      await startCardSetup(returnPath);
     } catch (e) {
       setError((e as Error).message);
       setBusy(false);

@@ -1,4 +1,5 @@
 import AddCardPrompt from "@/components/marketplace/AddCardPrompt";
+import CardOnFile, { type CardStatus } from "@/components/marketplace/CardOnFile";
 import JobForm from "@/components/marketplace/JobForm";
 import { PageHeader } from "@/components/ui/PageShell";
 import type { CleanerCard, MeStatus } from "@/lib/marketplace";
@@ -8,7 +9,8 @@ export default async function PostJobPage({ searchParams }: { searchParams: Prom
   const { cleaner: cleanerId } = await searchParams;
   const { user, isAdmin } = await requireMarketplace();
   const me = await mkFetch<MeStatus>(user.id, isAdmin, "/me");
-  const card = await mkFetch<{ has_card: boolean }>(user.id, isAdmin, "/payments/card").catch(() => ({ has_card: true }));
+  const card = await mkFetch<CardStatus>(user.id, isAdmin, "/payments/card").catch((): CardStatus => ({ has_card: true }));
+  const returnPath = cleanerId ? `/fund/post?cleaner=${encodeURIComponent(cleanerId)}` : "/fund/post";
   const pricing = await mkFetch<{ fee_percent: number; min_price_cents: number }>(user.id, isAdmin, "/pricing");
   const cleaner = cleanerId ? await mkFetch<CleanerCard>(user.id, isAdmin, `/cleaners/${cleanerId}`).catch(() => null) : null;
 
@@ -24,8 +26,10 @@ export default async function PostJobPage({ searchParams }: { searchParams: Prom
         }
       />
       {!card.has_card ? (
-        <AddCardPrompt returnPath={cleanerId ? `/fund/post?cleaner=${encodeURIComponent(cleanerId)}` : "/fund/post"} />
+        <AddCardPrompt returnPath={returnPath} />
       ) : (
+      <>
+      <CardOnFile card={card} returnPath={returnPath} className="mb-4" />
       <JobForm
         cleaner={cleaner ? { user_id: cleaner.user_id, username: cleaner.username, rate_type: cleaner.rate_type, rate_cents: cleaner.rate_cents } : undefined}
         services={cleaner ? cleaner.services : me.job_types}
@@ -34,6 +38,7 @@ export default async function PostJobPage({ searchParams }: { searchParams: Prom
         feePercent={pricing.fee_percent}
         minPriceCents={pricing.min_price_cents}
       />
+      </>
       )}
     </>
   );

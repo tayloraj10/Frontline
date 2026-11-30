@@ -8,7 +8,7 @@ after a crash never double-charges or double-pays.
 
 Everything is a no-op when the active Stripe mode has no key, so local dev and seeded demo jobs keep
 working as status flags only. A job's charge, payout and refund all happen in the mode the job was charged
-in (marketplace_jobs.livemode), so flipping STRIPE_MODE never strands a held job.
+in (marketplace_jobs.livemode), so flipping STRIPE_LIVE never strands a held job.
 """
 
 import logging
@@ -51,7 +51,15 @@ async def _customer_id(db: AsyncSession, user_id: UUID) -> str | None:
 
 
 def _cards(customer_id: str) -> list:
-    return list(_client().payment_methods.list(params={"customer": customer_id, "type": "card"}).data)
+    """Saved cards, newest first. The newest is the one shown and charged, so "Change card" is just adding one."""
+    cards = list(_client().payment_methods.list(params={"customer": customer_id, "type": "card"}).data)
+    return sorted(cards, key=lambda pm: pm.created, reverse=True)
+
+
+async def _set_card_flag(db: AsyncSession, user_id: UUID, has_card: bool) -> None:
+    column = stripe_mode.col("hire_card_on_file")
+    await db.execute(text(f"UPDATE profiles SET {column} = :c WHERE id = :u"), {"c": has_card, "u": user_id})
+    await db.commit()
 
 
 async def card_status(db: AsyncSession, user_id: UUID) -> dict:
@@ -59,13 +67,33 @@ async def card_status(db: AsyncSession, user_id: UUID) -> dict:
         return {"configured": False, "has_card": True}
     customer_id = await _customer_id(db, user_id)
     cards = _cards(customer_id) if customer_id else []
-    column = stripe_mode.col("hire_card_on_file")
-    await db.execute(text(f"UPDATE profiles SET {column} = :c WHERE id = :u"), {"c": bool(cards), "u": user_id})
-    await db.commit()
+    # After a card change the old cards are still attached. Drop them so only the card the person sees stays saved.
+    for old in cards[1:]:
+        try:
+            _client().payment_methods.detach(old.id)
+        except stripe.StripeError:
+            logger.warning("Could not detach replaced card %s for user %s", old.id, user_id)
+    await _set_card_flag(db, user_id, bool(cards))
     if not cards:
         return {"configured": True, "has_card": False}
     card = cards[0].card
     return {"configured": True, "has_card": True, "brand": card.brand, "last4": card.last4}
+
+
+async def remove_card(db: AsyncSession, user_id: UUID) -> dict:
+    """Detaches every saved card. Jobs already taken were charged when accepted, so they are unaffected; open jobs
+    drop off the board (it only lists posters with a card) until a card is added again."""
+    if not is_configured():
+        raise PaymentError("Payments are not configured.")
+    customer_id = await _customer_id(db, user_id)
+    try:
+        for pm in _cards(customer_id) if customer_id else []:
+            _client().payment_methods.detach(pm.id)
+    except stripe.StripeError as e:
+        logger.exception("Stripe card removal failed for user %s", user_id)
+        raise PaymentError("Could not remove the card. Try again in a moment.") from e
+    await _set_card_flag(db, user_id, False)
+    return {"configured": True, "has_card": False}
 
 
 async def create_card_setup_url(db: AsyncSession, user_id: UUID, return_path: str, from_app: bool = False) -> str:
