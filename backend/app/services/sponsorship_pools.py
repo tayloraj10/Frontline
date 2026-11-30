@@ -444,7 +444,7 @@ async def list_pools(db: AsyncSession, viewer_id: UUID | None) -> dict:
     await expire_due_pools(db)
     open_rows = (
         await db.execute(
-            text(_POOL_SELECT + " WHERE p.status = 'open' ORDER BY p.deadline ASC LIMIT 50")
+            text(_POOL_SELECT + f" WHERE p.status = 'open' AND {stripe_mode.pool_in_mode_sql()} ORDER BY p.deadline ASC LIMIT 50")
         )
     ).mappings().all()
     mine_rows = []
@@ -475,7 +475,11 @@ async def start_contribution(
     db: AsyncSession, pool_id: UUID, user_id: UUID, amount_cents: int, success_url: str, cancel_url: str
 ) -> str:
     await expire_due_pools(db)
-    pool = (await db.execute(text(_POOL_SELECT + " WHERE p.id = :id"), {"id": str(pool_id)})).mappings().first()
+    pool = (
+        await db.execute(
+            text(_POOL_SELECT + f" WHERE p.id = :id AND {stripe_mode.pool_in_mode_sql()}"), {"id": str(pool_id)}
+        )
+    ).mappings().first()
     if pool is None:
         raise PoolError(404, "Pool not found.")
     if pool["status"] != "open":
