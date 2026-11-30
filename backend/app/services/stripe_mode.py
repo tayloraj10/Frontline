@@ -1,7 +1,8 @@
 """One place that decides which Stripe account (test or live) the backend talks to.
 
-STRIPE_MODE=test|live picks the active key set (STRIPE_TEST_* or STRIPE_LIVE_*). With STRIPE_MODE unset,
-the mode follows the prefix of the older STRIPE_SECRET_KEY, so an env that predates the switch keeps working.
+STRIPE_LIVE=true picks the live key set (STRIPE_LIVE_*); false or unset picks test (STRIPE_TEST_*), so a
+missing variable can never mean live. The older unprefixed STRIPE_* vars still fill in for a mode's empty
+STRIPE_<MODE>_* var when their secret key belongs to that mode.
 
 Stripe ids only exist in the mode that made them, so the data is split by mode too:
 - Cached ids and their flags have a live twin column (profiles.stripe_customer_id vs
@@ -10,7 +11,7 @@ Stripe ids only exist in the mode that made them, so the data is split by mode t
 - Money rows (subscriptions, sponsorships, pool contributions, Hire jobs, webhook events) carry a livemode
   flag. Follow-up calls on a row (refunds, transfers) use the client for that row's mode, not the current one.
 
-Flipping STRIPE_MODE never needs a data wipe: the other mode's ids stay put and come back on a flip back.
+Flipping STRIPE_LIVE never needs a data wipe: the other mode's ids stay put and come back on a flip back.
 """
 
 from typing import Literal
@@ -34,10 +35,7 @@ def _key_is_live(key: str) -> bool:
 
 
 def current_mode() -> Mode:
-    mode = settings.stripe_mode.strip().lower()
-    if mode in ("test", "live"):
-        return mode  # type: ignore[return-value]
-    return "live" if _key_is_live(settings.stripe_secret_key) else "test"
+    return "live" if settings.stripe_live else "test"
 
 
 def mode_of(livemode: bool | None) -> Mode:

@@ -13,7 +13,7 @@ async def test_group_without_account_is_blocked_only_when_stripe_is_on(monkeypat
     try:
         async with AsyncSessionLocal() as db:
             gid = uuid4()
-            monkeypatch.setattr(settings, "stripe_mode", "test")
+            monkeypatch.setattr(settings, "stripe_live", False)
             monkeypatch.setattr(settings, "stripe_secret_key", "")
             monkeypatch.setattr(settings, "stripe_test_secret_key", "")
             assert await connect.group_payouts_ready(db, gid) is True  # manual payouts in local dev

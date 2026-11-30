@@ -8,7 +8,7 @@ after a crash never double-charges or double-pays.
 
 Everything is a no-op when the active Stripe mode has no key, so local dev and seeded demo jobs keep
 working as status flags only. A job's charge, payout and refund all happen in the mode the job was charged
-in (marketplace_jobs.livemode), so flipping STRIPE_MODE never strands a held job.
+in (marketplace_jobs.livemode), so flipping STRIPE_LIVE never strands a held job.
 """
 
 import logging
