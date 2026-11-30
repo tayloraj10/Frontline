@@ -3,6 +3,7 @@ import { Banknote, Flag, Scale, ShieldCheck, UserCheck } from "lucide-react";
 import RewardsTabs from "@/components/RewardsTabs";
 import FundingGuideCard from "@/components/marketplace/FundingGuideCard";
 import PosterJobsCard from "@/components/marketplace/PosterJobsCard";
+import CardOnFile, { type CardStatus } from "@/components/marketplace/CardOnFile";
 import type { Job, MoneySummary } from "@/lib/marketplace";
 import FlowGuide from "@/components/walkthrough/FlowGuide";
 import { PageHeader } from "@/components/ui/PageShell";
@@ -17,12 +18,14 @@ import type { AdminOverview } from "@/components/marketplace/AdminPanel";
 export default async function MarketplacePage() {
   const { user, isAdmin } = await viewMarketplace();
   const zero: MoneySummary = { paid_cents: 0, paid_jobs: 0, pending_cents: 0, pending_jobs: 0 };
-  const [posted, spent] = user
+  const noCard: CardStatus = { has_card: false };
+  const [posted, spent, card] = user
     ? await Promise.all([
         mkFetch<Job[]>(user.id, isAdmin, "/jobs?role=customer").catch(() => [] as Job[]),
         mkFetch<MoneySummary>(user.id, isAdmin, "/jobs/summary?role=customer").catch(() => zero),
+        mkFetch<CardStatus>(user.id, isAdmin, "/payments/card").catch(() => noCard),
       ])
-    : [[] as Job[], zero];
+    : [[] as Job[], zero, noCard];
   const [overview, pools] = await Promise.all([
     isAdmin && user ? mkFetch<AdminOverview>(user.id, isAdmin, "/admin/overview").catch(() => null) : Promise.resolve(null),
     listPools().then((r) => r?.open ?? []).catch(() => []),
@@ -49,6 +52,7 @@ export default async function MarketplacePage() {
         extras={
           <>
             <PosterJobsCard jobs={posted} spent={spent} />
+            <CardOnFile card={card} returnPath="/fund" className="mb-4" />
             <FundingGuideCard />
             {isAdmin && (
               <Link

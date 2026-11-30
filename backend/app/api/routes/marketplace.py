@@ -148,6 +148,14 @@ async def card(a: Actor = Depends(actor), db: AsyncSession = Depends(get_db)):
         raise HTTPException(502, str(e))
 
 
+@router.delete("/payments/card", dependencies=[Depends(limit_money)])
+async def remove_card(a: Actor = Depends(actor), db: AsyncSession = Depends(get_db)):
+    try:
+        return await mp.remove_card(db, a.user_id)
+    except mp.PaymentError as e:
+        raise HTTPException(502, str(e))
+
+
 class CardSetupIn(BaseModel):
     return_path: str = Field(default="/fund/post", max_length=200)
     from_app: bool = False
