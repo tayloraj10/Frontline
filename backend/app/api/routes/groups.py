@@ -18,6 +18,7 @@ from app.services import payments as payments_service
 from app.services.game_settings import get_game_settings
 from app.services.organizer_dashboard import get_pending_organizer_items
 from app.services.stats_window import resolve_stats_window, trend_bucket_unit
+from app.services import stripe_mode
 
 logger = logging.getLogger(__name__)
 
@@ -290,8 +291,8 @@ async def _compute_group_stats(
 
         member_rows = (
             await db.execute(
-                text("""
-                    SELECT c.user_id::text, p.username, p.display_name, p.avatar_url, EXISTS (SELECT 1 FROM subscriptions sb WHERE sb.owner_type = 'user' AND sb.owner_id = c.user_id AND sb.status IN ('active', 'trialing')) AS is_plus,
+                text(f"""
+                    SELECT c.user_id::text, p.username, p.display_name, p.avatar_url, EXISTS (SELECT 1 FROM subscriptions sb WHERE sb.owner_type = 'user' AND sb.owner_id = c.user_id AND sb.status IN ('active', 'trialing') AND sb.livemode = {stripe_mode.livemode_sql()}) AS is_plus,
                            COALESCE(SUM(c.value), 0)::float AS total_value,
                            COUNT(*)::int                     AS contribution_count
                     FROM contributions c
@@ -689,7 +690,7 @@ async def get_group_geo_stats(
     top_users = (
         await db.execute(
             text(f"""
-                SELECT c.user_id::text, p.username, p.display_name, p.avatar_url, EXISTS (SELECT 1 FROM subscriptions sb WHERE sb.owner_type = 'user' AND sb.owner_id = c.user_id AND sb.status IN ('active', 'trialing')) AS is_plus,
+                SELECT c.user_id::text, p.username, p.display_name, p.avatar_url, EXISTS (SELECT 1 FROM subscriptions sb WHERE sb.owner_type = 'user' AND sb.owner_id = c.user_id AND sb.status IN ('active', 'trialing') AND sb.livemode = {stripe_mode.livemode_sql()}) AS is_plus,
                        COALESCE(SUM(c.value), 0)::float AS total_value,
                        COUNT(*)::int                     AS contribution_count
                 FROM contributions c

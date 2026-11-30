@@ -63,7 +63,7 @@ Create the endpoint and subscribe it to these events:
 
 Connect events: `account.updated` is a **Connect** event (it comes from connected accounts). In the dashboard either:
 - create the endpoint with "Listen to events on Connected accounts" enabled so it receives both, or
-- create a second endpoint with that option on, pointing to the same URL. Each endpoint has its own signing secret. The backend accepts two secrets: `STRIPE_WEBHOOK_SECRET` and `STRIPE_CONNECT_WEBHOOK_SECRET`.
+- create a second endpoint with that option on, pointing to the same URL. Each endpoint has its own signing secret. For live, they go in `STRIPE_LIVE_WEBHOOK_SECRET` and `STRIPE_LIVE_CONNECT_WEBHOOK_SECRET`. The backend accepts the test and live secrets at the same time.
 
 Copy each endpoint's **signing secret** (`whsec_...`).
 
@@ -71,19 +71,23 @@ Then use "Send test webhook" on the endpoint: expect **200**. 400 means wrong se
 
 ## 2. Keys to copy and where they go
 
-### Railway, backend service (replace the sandbox values, then redeploy)
+### Railway, backend service (add the live set next to the test set, then redeploy)
+Since migration 168 the backend holds both key sets and `STRIPE_MODE` picks one (`backend/app/services/stripe_mode.py`). Move the current sandbox values into the `STRIPE_TEST_*` names first, then add the live ones.
+
 | Variable | Value |
 |---|---|
-| `STRIPE_SECRET_KEY` | live `sk_live_...` |
-| `STRIPE_WEBHOOK_SECRET` | signing secret of the main live endpoint |
-| `STRIPE_CONNECT_WEBHOOK_SECRET` | signing secret of the Connect endpoint (leave empty if one endpoint receives both) |
-| `STRIPE_PRICE_ID_INDIVIDUAL` | live individual price id |
-| `STRIPE_PRICE_ID_GROUP` | live group price id |
+| `STRIPE_TEST_SECRET_KEY`, `STRIPE_TEST_WEBHOOK_SECRET`, `STRIPE_TEST_CONNECT_WEBHOOK_SECRET`, `STRIPE_TEST_PRICE_ID_INDIVIDUAL`, `STRIPE_TEST_PRICE_ID_GROUP` | the current sandbox values (from the old unprefixed `STRIPE_*` vars) |
+| `STRIPE_LIVE_SECRET_KEY` | live `sk_live_...` |
+| `STRIPE_LIVE_WEBHOOK_SECRET` | signing secret of the main live endpoint |
+| `STRIPE_LIVE_CONNECT_WEBHOOK_SECRET` | signing secret of the live Connect endpoint (leave empty if one endpoint receives both) |
+| `STRIPE_LIVE_PRICE_ID_INDIVIDUAL` | live individual price id |
+| `STRIPE_LIVE_PRICE_ID_GROUP` | live group price id |
+| `STRIPE_MODE` | `test` until you are ready, then `live` |
 | `FRONTEND_URL` | `https://www.frontlinemaps.com` (no trailing slash needed). Stripe return and refresh links are built from it. A wrong value sends users to the wrong site |
 | `ADMIN_API_SECRET` | already set, must equal the value on the frontend |
 | `CORS_ORIGINS` | already set, must include the live frontend origin |
 
-Keep the sandbox values in a password manager (not in the repo) for rollback.
+Once the prefixed vars are in, delete the old unprefixed `STRIPE_*` vars so there is one source of truth. A key in the wrong slot (a `sk_test_` in `STRIPE_LIVE_SECRET_KEY` or the reverse) is treated as missing, never used. Keep a copy of every value in a password manager, not in the repo.
 
 ### Railway, sweep cron service
 | Variable | Value |
@@ -103,18 +107,14 @@ Nothing Stripe specific. For push alerts on jobs and payouts, see `push-notifica
 - Stripe dashboard: add your team under Settings > Team, with the least role needed.
 - Sentry (if used): confirm the backend `SENTRY_DSN` is set so webhook and transfer failures are visible.
 
-## 3. Clear sandbox data from the prod database (easy to forget)
+## 3. Sandbox data stays put (no wipe)
 
-Sandbox ids are meaningless in live. `profiles.stripe_customer_id` and `groups.stripe_customer_id` are cached and reused, so a stale sandbox customer id makes every live call fail with "No such customer". Cleaner and group Connect account ids (`cleaner_profiles.stripe_connect_account_id`, and the group equivalent) are also sandbox only.
+Migration 168 replaced the wipe. Every cached Stripe id has a per-mode column (`stripe_customer_id` is test, `stripe_customer_id_live` is live, and the same for `hire_card_on_file`, `stripe_connect_account_id` and `payouts_enabled`). Money rows (`subscriptions`, `sponsorships`, `sponsorship_pool_contributions`, `marketplace_jobs`, `stripe_webhook_events`) carry a `livemode` flag, and refunds and transfers on a row always use that row's mode.
 
-Write this as a reviewed SQL file, run it **read only first**, check the counts, then run it yourself:
-- [ ] Null `stripe_customer_id` on `profiles` and `groups`.
-- [ ] Clear the sandbox Connect accounts so everyone re-onboards in live: set `stripe_connect_account_id = NULL` and `payouts_enabled = false` on `cleaner_profiles`, `payout_accounts` and `group_payout_accounts`.
-- [ ] Delete sandbox `subscriptions` rows (including `mock_` rows).
-- [ ] Delete sandbox `sponsorships` rows, and their allocations: pending_funding, refunded, mock funded.
-- [ ] Delete test Hire jobs and their payment rows (anything with a sandbox payment intent or charge id), and remove seeded marketplace data (`POST /api/admin/seed/marketplace` with `remove=true`).
-- [ ] Optionally clear `stripe_webhook_events`.
-- [ ] Look at the Impact page, the Earn page and the sponsored map afterwards.
+- [ ] Migration 168 applied to prod **before** the `stripe-live-mode` backend is deployed (you apply it). The new code queries the `livemode` columns, so deploying first breaks Plus checks and payment routes. The migration is additive and safe with the old code.
+- [ ] After the flip, everyone re-onboards Connect and re-adds cards in live once. Their sandbox ids stay untouched for when you flip back.
+- [ ] Plus status only counts subscriptions from the current mode. Sponsorships, pool gifts and Hire jobs from sandbox stay visible (Impact totals, the sponsored map, job history). To hide them later, delete them with a reviewed `WHERE NOT livemode` SQL, run read only first.
+- [ ] Remove seeded marketplace data before launch (`POST /api/admin/seed/marketplace` with `remove=true`). The seeder only ever uses test mode.
 
 ## 4. Settings to check in Admin > Settings > Payments
 
@@ -145,7 +145,7 @@ Do all of this with `payments_enabled` off and admin preview on.
 ## 7. Rollback
 
 - First move: set `payments_enabled` = off. Money features hide, nothing in Stripe is lost.
-- To go back to sandbox: put the saved sandbox values back in Railway and redeploy. Live customers and subscriptions made in the meantime are then unreachable from the app, so if real users have paid, fix forward or pause with the switch instead.
+- To go back to sandbox: set `STRIPE_MODE=test` in Railway and redeploy. Nothing is deleted: live customers, Connect accounts and subscriptions come back when you set `live` again. Live webhooks keep being accepted and are applied in live mode while you are on test. While on test, real users' live Plus does not show, so prefer the `payments_enabled` switch if real users have paid.
 - Incident steps: `payments-incident-runbook.md`.
 
 ## 8. Known open items that affect launch

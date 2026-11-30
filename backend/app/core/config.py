@@ -18,9 +18,23 @@ class Settings(BaseSettings):
     sentry_dsn: str = ""
     admin_api_secret: str = ""
     resend_api_key: str = ""
-    stripe_secret_key: str = ""
     frontend_url: str = "http://localhost:3000"
 
+    # Stripe test/live switch, resolved in app/services/stripe_mode.py. STRIPE_MODE picks which key set
+    # is active ("test" or "live"); both sets can sit in the env at once so a flip is one variable.
+    # The unprefixed STRIPE_* vars are the older single-set config and still work as a fallback for
+    # whichever mode their secret key belongs to.
+    stripe_mode: str = ""
+    stripe_test_secret_key: str = ""
+    stripe_test_webhook_secret: str = ""
+    stripe_test_connect_webhook_secret: str = ""
+    stripe_test_price_id_individual: str = ""
+    stripe_test_price_id_group: str = ""
+    stripe_live_secret_key: str = ""
+    stripe_live_webhook_secret: str = ""
+    stripe_live_connect_webhook_secret: str = ""
+    stripe_live_price_id_individual: str = ""
+    stripe_live_price_id_group: str = ""
     stripe_secret_key: str = ""
     stripe_webhook_secret: str = ""
     stripe_connect_webhook_secret: str = ""

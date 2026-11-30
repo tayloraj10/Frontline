@@ -3,6 +3,8 @@
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.services import stripe_mode
+
 
 # A cleanup counts once it has actually happened: solo logs are 'completed' on creation, but
 # group events keep status 'scheduled' after the date passes, so count a past, non-cancelled
@@ -35,11 +37,11 @@ async def get_impact_summary(db: AsyncSession) -> dict:
     ).one()
     monthly = (
         await db.execute(
-            text("""
+            text(f"""
                 SELECT to_char(m, 'YYYY-MM') AS month,
                        COALESCE(SUM(s.amount_cents), 0)::bigint AS gifts_cents,
                        (SELECT COUNT(*) FROM subscriptions sb
-                         WHERE date_trunc('month', sb.created_at) = m)::int AS new_supporters
+                         WHERE date_trunc('month', sb.created_at) = m AND sb.livemode = {stripe_mode.livemode_sql()})::int AS new_supporters
                 FROM generate_series(date_trunc('month', now()) - interval '11 months',
                                      date_trunc('month', now()), interval '1 month') AS m
                 LEFT JOIN sponsorships s
@@ -60,7 +62,7 @@ async def get_impact_summary(db: AsyncSession) -> dict:
     ).one()
     supporters = (
         await db.execute(
-            text("SELECT COUNT(*)::int FROM subscriptions WHERE status IN ('active', 'trialing')")
+            text(f"SELECT COUNT(*)::int FROM subscriptions WHERE status IN ('active', 'trialing') AND livemode = {stripe_mode.livemode_sql()}")
         )
     ).scalar_one()
 

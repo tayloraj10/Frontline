@@ -19,6 +19,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.services import stripe_mode
 from app.services import connect as connect_service
 from app.services import payments as payments_service
 from app.services.game_settings import min_payment_cents, min_payment_message
@@ -31,9 +32,7 @@ Model = Literal["general", "site", "group_area", "group_support"]
 
 
 def _client() -> stripe.StripeClient:
-    if not settings.stripe_secret_key:
-        raise RuntimeError("STRIPE_SECRET_KEY is not configured.")
-    return stripe.StripeClient(settings.stripe_secret_key)
+    return stripe_mode.client()
 
 
 class MinimumAmountError(ValueError):
@@ -94,7 +93,7 @@ async def create_sponsorship_checkout_session(
                      amount_cents, message, status,
                      model, payout_rule, cap_per_user_cents,
                      site_label, site_location, site_radius_meters,
-                     area_geometry, area_source, area_name, open_to_additions, starts_at)
+                     area_geometry, area_source, area_name, open_to_additions, starts_at, livemode)
                 VALUES
                     (:sponsor_type, :sponsor_user_id, :sponsor_business_id,
                      :target_type, :target_cleanup_id, :target_geo_unit_id, :target_group_id,
@@ -107,7 +106,7 @@ async def create_sponsorship_checkout_session(
                      :site_radius_meters,
                      CASE WHEN CAST(:area_wkt AS text) IS NULL THEN NULL
                           ELSE ST_GeomFromEWKT(CAST(:area_wkt AS text)) END,
-                     :area_source, :area_name, :open_to_additions, :starts_at)
+                     :area_source, :area_name, :open_to_additions, :starts_at, :livemode)
                 RETURNING id
             """),
             {
@@ -132,6 +131,7 @@ async def create_sponsorship_checkout_session(
                 "area_name": area_name,
                 "open_to_additions": open_to_additions,
                 "starts_at": starts_at,
+                "livemode": stripe_mode.is_live(),
             },
         )
     ).fetchone()
@@ -398,7 +398,7 @@ async def create_topup_checkout_session(
                        site_label, site_radius_meters, area_name, area_source,
                        ST_AsEWKT(area_geometry) AS area_wkt,
                        ST_Y(site_location::geometry) AS lat, ST_X(site_location::geometry) AS lon,
-                       payout_rule, cap_per_user_cents
+                       payout_rule, cap_per_user_cents, livemode
                 FROM sponsorships WHERE id = :id
             """),
             {"id": str(parent_id)},
@@ -410,6 +410,8 @@ async def create_topup_checkout_session(
         raise ValueError("That site is not currently funded.")
     if not parent["open_to_additions"]:
         raise ValueError("The sponsor kept this one as sole credit.")
+    if parent["livemode"] != stripe_mode.is_live():
+        raise ValueError("That site can't be added to.")  # a sandbox site never takes real money, or the reverse
 
     row = (
         await db.execute(
@@ -418,7 +420,7 @@ async def create_topup_checkout_session(
                     (sponsor_type, sponsor_user_id, target_type, amount_cents, message, status,
                      model, site_label, site_location, site_radius_meters,
                      area_geometry, area_source, area_name, payout_rule, cap_per_user_cents,
-                     open_to_additions, topup_of)
+                     open_to_additions, topup_of, livemode)
                 VALUES
                     ('user', :uid, :target_type, :amount, :message, 'pending_funding',
                      :model, :site_label,
@@ -429,7 +431,7 @@ async def create_topup_checkout_session(
                      CASE WHEN CAST(:area_wkt AS text) IS NULL THEN NULL
                           ELSE ST_GeomFromEWKT(CAST(:area_wkt AS text)) END,
                      :area_source, :area_name, CAST(:payout_rule AS jsonb), :cap,
-                     false, :pid)
+                     false, :pid, :livemode)
                 RETURNING id
             """),
             {
@@ -448,6 +450,7 @@ async def create_topup_checkout_session(
                 "payout_rule": json.dumps(parent["payout_rule"]) if parent["payout_rule"] else None,
                 "cap": parent["cap_per_user_cents"],
                 "pid": str(parent_id),
+                "livemode": stripe_mode.is_live(),
             },
         )
     ).fetchone()

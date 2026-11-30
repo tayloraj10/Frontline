@@ -7,6 +7,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.services import stripe_mode
 
 from .base import Seeder, SeedResult
 
@@ -212,12 +213,10 @@ class MarketplaceSeeder(Seeder):
     @staticmethod
     async def _add_test_card(db: AsyncSession, result: SeedResult, u: dict) -> None:
         """Gives the fake customer a Stripe test customer with Stripe's test Visa, so taking their jobs can be tried.
-        Test-mode keys only; skipped when Stripe is off (manual payouts need no card)."""
-        key = settings.stripe_secret_key
+        Always the test-mode account and the test-mode columns, whatever STRIPE_MODE is, so seeding can never
+        touch live Stripe. Skipped when no test key is set (manual payouts need no card)."""
+        key = stripe_mode.secret_key("test")
         if not key:
-            return
-        if not key.startswith("sk_test_"):
-            result.errors.append(f"{u['username']} card: skipped, STRIPE_SECRET_KEY is not a test key")
             return
         uid = _uid(u["key"])
         existing = (await db.execute(text("SELECT stripe_customer_id FROM profiles WHERE id = :id"), {"id": uid})).scalar()
@@ -380,11 +379,12 @@ class MarketplaceSeeder(Seeder):
         await db.execute(text(f"DELETE FROM cleaner_profiles WHERE user_id {any_ids}"), arg)
         await db.execute(text(f"DELETE FROM user_notifications WHERE user_id {any_ids}"), arg)
         result.skipped = jobs.rowcount or 0
-        if settings.stripe_secret_key.startswith("sk_test_"):
+        test_key = stripe_mode.secret_key("test")
+        if test_key:
             rows = (await db.execute(text(f"SELECT stripe_customer_id FROM profiles WHERE id {any_ids} AND stripe_customer_id IS NOT NULL"), arg)).all()
             for r in rows:
                 try:
-                    stripe.StripeClient(settings.stripe_secret_key).customers.delete(r.stripe_customer_id)
+                    stripe.StripeClient(test_key).customers.delete(r.stripe_customer_id)
                 except stripe.StripeError as exc:
                     result.errors.append(f"stripe customer {r.stripe_customer_id}: {exc}")
         try:
