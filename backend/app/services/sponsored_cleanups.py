@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.services import connect
 from app.services import earning_limits
 from app.services import payments as payments_service
+from app.services import stripe_mode
 from app.services.game_settings import get_game_settings, retake_wait_hours, size_limits
 
 
@@ -268,7 +269,7 @@ async def list_sites(db: AsyncSession, user_id: UUID | None = None) -> list[dict
                 LEFT JOIN sponsorship_site_claims cl
                   ON cl.sponsorship_id = s.id AND cl.status IN ('claimed', 'in_progress')
                 WHERE s.model = 'site' AND s.status = 'funded' AND s.remaining_cents > 0
-                  AND s.topup_of IS NULL
+                  AND s.topup_of IS NULL AND s.livemode = {stripe_mode.livemode_sql()}
                 ORDER BY s.created_at DESC
                 LIMIT 200
             """),
@@ -365,6 +366,7 @@ async def list_map_features(db: AsyncSession, user_id: UUID | None = None) -> di
                 FROM sponsorships s
                 WHERE s.model = 'site' AND s.status = 'funded' AND s.remaining_cents > 0
                   AND s.site_location IS NOT NULL AND s.topup_of IS NULL
+                  AND s.livemode = {stripe_mode.livemode_sql()}
                 ORDER BY s.created_at DESC
                 LIMIT 200
             """),
@@ -387,6 +389,7 @@ async def list_map_features(db: AsyncSession, user_id: UUID | None = None) -> di
                 FROM sponsorships s
                 WHERE s.model = 'group_area' AND s.status = 'funded' AND s.remaining_cents > 0
                   AND s.area_geometry IS NOT NULL AND s.topup_of IS NULL
+                  AND s.livemode = {stripe_mode.livemode_sql()}
                 ORDER BY s.created_at DESC
                 LIMIT 100
             """),
@@ -395,7 +398,7 @@ async def list_map_features(db: AsyncSession, user_id: UUID | None = None) -> di
     ).mappings().all()
     pools = (
         await db.execute(
-            text("""
+            text(f"""
                 SELECT p.id, p.title, p.model, p.goal_cents, p.payout_rule, p.deadline,
                        COALESCE(p.area_name, p.site_label) AS place,
                        COALESCE((SELECT SUM(c.amount_cents) FROM sponsorship_pool_contributions c
@@ -405,7 +408,7 @@ async def list_map_features(db: AsyncSession, user_id: UUID | None = None) -> di
                        CASE WHEN p.area_geometry IS NULL THEN NULL
                             ELSE ST_AsGeoJSON(ST_SimplifyPreserveTopology(p.area_geometry, 0.0003)) END AS geojson
                 FROM sponsorship_pools p
-                WHERE p.status = 'open' AND p.deadline > now()
+                WHERE p.status = 'open' AND p.deadline > now() AND {stripe_mode.pool_in_mode_sql()}
                 ORDER BY p.created_at DESC
                 LIMIT 100
             """)
@@ -495,6 +498,7 @@ async def list_group_areas(
                                                       WHERE a.business_id = b.id AND a.user_id = :uid)))) AS is_mine
                 FROM sponsorships s
                 WHERE s.model = 'group_area' AND s.status = 'funded' AND s.remaining_cents > 0
+                  AND s.livemode = {stripe_mode.livemode_sql()}
                   AND (s.directed_group_id IS NULL OR s.directed_group_id = CAST(:gid AS uuid))
                   AND (NOT :located OR (s.area_geometry IS NOT NULL AND ST_Intersects(
                         s.area_geometry, ST_SetSRID(ST_MakePoint(:lon, :lat), 4326))))
@@ -781,11 +785,12 @@ async def claim_site(
     try:
         row = (
             await db.execute(
-                text("""
+                text(f"""
                     INSERT INTO sponsorship_site_claims (sponsorship_id, user_id, before_deadline_at)
                     SELECT s.id, :user_id, now() + make_interval(mins => :window)
                     FROM sponsorships s
                     WHERE s.id = :id AND s.model = 'site' AND s.status = 'funded'
+                      AND s.livemode = {stripe_mode.livemode_sql()}
                     RETURNING id, before_deadline_at
                 """),
                 {
@@ -1240,7 +1245,7 @@ async def validate_event_pool(
     row = (
         await db.execute(
             text("""
-                SELECT s.model, s.status, s.remaining_cents, s.directed_group_id,
+                SELECT s.model, s.status, s.remaining_cents, s.directed_group_id, s.livemode,
                        (s.area_geometry IS NULL OR ST_Intersects(
                            s.area_geometry,
                            ST_SetSRID(ST_MakePoint(:lon, :lat), 4326)
@@ -1251,7 +1256,7 @@ async def validate_event_pool(
             {"id": str(sponsorship_id), "lat": lat, "lon": lon},
         )
     ).fetchone()
-    if row is None or row.model != "group_area":
+    if row is None or row.model != "group_area" or row.livemode != stripe_mode.is_live():
         raise SponsoredError(404, "Sponsored area not found")
     if row.status != "funded" or (row.remaining_cents or 0) <= 0:
         raise SponsoredError(409, "This sponsored area has no funds left")

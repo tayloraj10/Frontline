@@ -108,3 +108,12 @@ def col(column: str, mode: Mode | None = None) -> str:
 def livemode_sql(mode: Mode | None = None) -> str:
     """SQL literal for the current mode's livemode flag, for queries that hide the other mode's rows."""
     return "true" if is_live(mode) else "false"
+
+
+def pool_in_mode_sql(alias: str = "p") -> str:
+    """SQL condition that a community pool belongs to the current mode. Pools have no livemode column; a pool
+    with any contribution from the other mode is that mode's pool. A pool nobody has paid into yet shows in both."""
+    return (
+        f"NOT EXISTS (SELECT 1 FROM sponsorship_pool_contributions mc "
+        f"WHERE mc.pool_id = {alias}.id AND mc.livemode <> {livemode_sql()})"
+    )

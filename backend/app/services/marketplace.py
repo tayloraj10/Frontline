@@ -703,10 +703,12 @@ async def job_money_summary(db: AsyncSession, user_id: UUID, role: Literal["cust
 
 
 def _board_where() -> str:
-    return _BOARD_WHERE.replace("{card_on_file}", stripe_mode.col("hire_card_on_file"))
+    return _BOARD_WHERE.replace("{card_on_file}", stripe_mode.col("hire_card_on_file")).replace(
+        "{livemode}", stripe_mode.livemode_sql()
+    )
 
 
-_BOARD_WHERE = """WHERE j.status = 'open'
+_BOARD_WHERE = """WHERE j.status = 'open' AND j.livemode = {livemode}
                       AND (NOT CAST(:cards_required AS boolean) OR cu.{card_on_file} OR j.customer_id = :u)
                       AND (CAST(:tm AS text) IS NULL OR j.time_mode = CAST(:tm AS text))
                       AND (CAST(:jt AS text) IS NULL OR j.job_type = CAST(:jt AS text))
@@ -840,7 +842,7 @@ async def _require_no_active_job(db: AsyncSession, cleaner_id: UUID) -> None:
 _CANCEL_DIRECT_SQL = """UPDATE marketplace_jobs SET status = 'cancelled', cancel_reason = :r,
                           hold_status = 'refunded', payment_error = NULL WHERE id = :id"""
 _REOPEN_SQL = """UPDATE marketplace_jobs SET status = 'open', cleaner_id = NULL, accepted_at = NULL, safety_ack_at = NULL,
-                   started_at = NULL, check_in_distance_m = NULL, arrive_by = NULL, hold_status = 'none', stripe_payment_intent_id = NULL, livemode = false, payment_error = NULL
+                   started_at = NULL, check_in_distance_m = NULL, arrive_by = NULL, hold_status = 'none', stripe_payment_intent_id = NULL, payment_error = NULL
                  WHERE id = :id"""
 
 
@@ -1117,7 +1119,7 @@ async def decline_direct_job(db: AsyncSession, job_id: UUID, cleaner_id: UUID) -
 async def take_job(db: AsyncSession, job_id: UUID, cleaner_id: UUID, safety_ack: bool) -> dict:
     """A ready cleaner takes an open job at the posted price. First one in wins (row lock)."""
     job = await _load_for_update(db, job_id)
-    if job["status"] != "open":
+    if job["status"] != "open" or bool(job.get("livemode")) != stripe_mode.is_live():
         raise MarketplaceError("This job is no longer open.", 409)
     if job["customer_id"] == cleaner_id:
         raise MarketplaceError("You cannot take your own job.")
