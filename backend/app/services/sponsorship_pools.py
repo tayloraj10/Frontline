@@ -17,6 +17,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.services import stripe_mode
 from app.services import connect, sponsored_cleanups
 from app.services.marketplace import _notify_safe
 from app.services.game_settings import min_payment_cents
@@ -42,10 +43,12 @@ class PoolError(Exception):
         self.detail = detail
 
 
-def _client() -> stripe.StripeClient:
-    if not settings.stripe_secret_key:
+def _client(livemode: bool | None = None) -> stripe.StripeClient:
+    """Client for the current mode, or for a stored contribution's mode when livemode is given."""
+    try:
+        return stripe_mode.client_for(livemode)
+    except stripe_mode.StripeNotConfigured:
         raise PoolError(503, "Payments are not configured.")
-    return stripe.StripeClient(settings.stripe_secret_key)
 
 
 _POOL_SELECT = """
@@ -239,7 +242,7 @@ async def _refund_contributions(db: AsyncSession, pool_id: UUID, only_id: str | 
     rows = (
         await db.execute(
             text("""
-                SELECT id, user_id, amount_cents, stripe_payment_intent_id
+                SELECT id, user_id, amount_cents, stripe_payment_intent_id, livemode
                 FROM sponsorship_pool_contributions
                 WHERE pool_id = :p AND status = 'paid' AND (CAST(:only AS uuid) IS NULL OR id = CAST(:only AS uuid))
             """),
@@ -250,7 +253,7 @@ async def _refund_contributions(db: AsyncSession, pool_id: UUID, only_id: str | 
     for r in rows:
         try:
             if r.stripe_payment_intent_id:
-                _client().refunds.create(
+                _client(r.livemode).refunds.create(
                     params={"payment_intent": r.stripe_payment_intent_id},
                     options={"idempotency_key": f"pool-refund-{r.id}"},
                 )
@@ -487,10 +490,10 @@ async def start_contribution(
     row = (
         await db.execute(
             text("""
-                INSERT INTO sponsorship_pool_contributions (pool_id, user_id, amount_cents)
-                VALUES (:p, :u, :a) RETURNING id
+                INSERT INTO sponsorship_pool_contributions (pool_id, user_id, amount_cents, livemode)
+                VALUES (:p, :u, :a, :live) RETURNING id
             """),
-            {"p": str(pool_id), "u": str(user_id), "a": amount_cents},
+            {"p": str(pool_id), "u": str(user_id), "a": amount_cents, "live": stripe_mode.is_live()},
         )
     ).fetchone()
     await db.commit()
@@ -662,12 +665,12 @@ async def _build_sponsorship(db: AsyncSession, claimed, pool_id: UUID) -> None:
                     (sponsor_type, sponsor_user_id, target_type, amount_cents, message, status,
                      model, payout_rule, cap_per_user_cents, remaining_cents, funded_at,
                      site_label, site_location, site_radius_meters,
-                     area_geometry, area_source, area_name, directed_group_id)
+                     area_geometry, area_source, area_name, directed_group_id, livemode)
                 VALUES ('user', :creator, :target_type, :amount, :message, 'funded',
                         :model, CAST(:rule AS jsonb), :cap, :amount, now(),
                         :label, (SELECT site_location FROM sponsorship_pools WHERE id = :pid), :radius,
                         (SELECT area_geometry FROM sponsorship_pools WHERE id = :pid), :area_source, :area_name,
-                        CAST(:directed AS uuid))
+                        CAST(:directed AS uuid), :live)
                 RETURNING id
             """),
             {
@@ -679,6 +682,7 @@ async def _build_sponsorship(db: AsyncSession, claimed, pool_id: UUID) -> None:
                 "target_type": "area" if claimed.model == "group_area" else "site",
                 "area_source": claimed.area_source, "area_name": claimed.area_name,
                 "directed": str(directed) if directed else None,
+                "live": stripe_mode.is_live(),
             },
         )
     ).fetchone()
@@ -1088,7 +1092,7 @@ async def _close_jobs_pool(db: AsyncSession, pool_id: UUID) -> int:
         rows = (
             await db.execute(
                 text("""
-                    SELECT id, user_id, amount_cents, refunded_cents, stripe_payment_intent_id
+                    SELECT id, user_id, amount_cents, refunded_cents, stripe_payment_intent_id, livemode
                     FROM sponsorship_pool_contributions WHERE pool_id = :p AND status = 'paid'
                 """),
                 {"p": str(pool_id)},
@@ -1100,7 +1104,7 @@ async def _close_jobs_pool(db: AsyncSession, pool_id: UUID) -> int:
                 continue
             try:
                 if r.stripe_payment_intent_id:
-                    _client().refunds.create(
+                    _client(r.livemode).refunds.create(
                         params={"payment_intent": r.stripe_payment_intent_id, "amount": share},
                         options={"idempotency_key": f"pool-close-{r.id}-{share}"},
                     )

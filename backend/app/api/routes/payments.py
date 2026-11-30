@@ -9,7 +9,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.rate_limit import limit_money, limit_writes
 from app.core.auth import CurrentUser, require_user
-from app.core.config import settings
 from app.db.database import get_db
 from app.services import connect as connect_service
 from app.services.admin_roles import is_site_admin
@@ -17,6 +16,7 @@ from app.services import impact as impact_service
 from app.services import payments as payments_service
 from app.services import sponsorships as sponsorships_service
 from app.services import sponsorship_pools as sponsorship_pools_service
+from app.services import stripe_mode
 
 router = APIRouter(prefix="/payments", tags=["payments"])
 logger = logging.getLogger(__name__)
@@ -101,7 +101,7 @@ async def create_portal_session(
     table = "profiles" if payload.owner_type == "user" else "groups"
     row = (
         await db.execute(
-            text(f"SELECT stripe_customer_id FROM {table} WHERE id = :id"),
+            text(f"SELECT {stripe_mode.col('stripe_customer_id')} AS stripe_customer_id FROM {table} WHERE id = :id"),
             {"id": str(payload.owner_id)},
         )
     ).fetchone()
@@ -138,7 +138,11 @@ async def get_plus_groups(
 ):
     """Ids of groups with an active Plus subscription, for list-page flair."""
     rows = await db.execute(
-        text("SELECT owner_id::text AS id FROM subscriptions WHERE owner_type = 'group' AND status IN ('active', 'trialing')")
+        text(
+            "SELECT owner_id::text AS id FROM subscriptions"
+            " WHERE owner_type = 'group' AND status IN ('active', 'trialing') AND livemode = :livemode"
+        ),
+        {"livemode": stripe_mode.is_live()},
     )
     return {"group_ids": [r.id for r in rows]}
 
@@ -157,12 +161,14 @@ async def get_impact_summary(
 async def stripe_webhook(request: Request, stripe_signature: str | None = Header(default=None, alias="stripe-signature"), db: AsyncSession = Depends(get_db)):
     """Called directly by Stripe, not through the Next.js admin proxy -- verified via
     Stripe's signature scheme instead of the shared admin secret."""
-    if not settings.stripe_webhook_secret:
-        raise HTTPException(503, "Webhook endpoint is not configured (STRIPE_WEBHOOK_SECRET unset).")
+    # Every signing secret from both modes: platform and connected-account (account.updated) destinations,
+    # test and live. Each event is then handled in its own mode, so a late event from the mode that is not
+    # active (a live refund after flipping to test, say) still lands on the right rows.
+    secrets = stripe_mode.webhook_secrets()
+    if not secrets:
+        raise HTTPException(503, "Webhook endpoint is not configured (no STRIPE_*_WEBHOOK_SECRET set).")
 
     payload = await request.body()
-    # Connected-account events (account.updated) come from a second Stripe destination with its own secret.
-    secrets = [s for s in (settings.stripe_webhook_secret, settings.stripe_connect_webhook_secret) if s]
     event = None
     for i, secret in enumerate(secrets):
         try:
@@ -172,7 +178,8 @@ async def stripe_webhook(request: Request, stripe_signature: str | None = Header
             if i == len(secrets) - 1:
                 raise HTTPException(400, f"Invalid Stripe webhook payload: {e}") from e
 
-    if not await payments_service.record_webhook_event_once(db, event["id"], event["type"]):
+    livemode = bool(event.get("livemode"))
+    if not await payments_service.record_webhook_event_once(db, event["id"], event["type"], livemode):
         logger.info("Ignoring duplicate Stripe webhook delivery %s (%s)", event["id"], event["type"])
         return {"received": True, "duplicate": True}
 
@@ -182,8 +189,7 @@ async def stripe_webhook(request: Request, stripe_signature: str | None = Header
     if event_type == "checkout.session.completed":
         mode = obj.get("mode")
         if mode == "subscription" and obj.get("subscription"):
-            client = stripe.StripeClient(settings.stripe_secret_key)
-            subscription = client.subscriptions.retrieve(obj["subscription"])
+            subscription = stripe_mode.client_for(livemode).subscriptions.retrieve(obj["subscription"])
             await payments_service.upsert_subscription_from_stripe(db, subscription.to_dict())
         elif mode == "payment":
             if not await sponsorship_pools_service.mark_contribution_paid(db, obj):
@@ -196,7 +202,7 @@ async def stripe_webhook(request: Request, stripe_signature: str | None = Header
             obj.get("id"), obj.get("customer"), obj.get("subscription"),
         )
     elif event_type == "account.updated":
-        await connect_service.sync_account_from_webhook(db, obj)
+        await connect_service.sync_account_from_webhook(db, obj, stripe_mode.mode_of(livemode))
     elif event_type == "charge.refunded":
         payment_intent_id = obj.get("payment_intent")
         if payment_intent_id:

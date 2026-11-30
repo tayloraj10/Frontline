@@ -15,6 +15,7 @@ from app.db.database import get_db
 from app.services.admin_roles import has_admin_role
 from app.services.event_permissions import is_group_admin as _is_group_admin
 from app.services.stats_window import resolve_stats_window, trend_bucket_unit
+from app.services import stripe_mode
 
 router = APIRouter(prefix="/team-events", tags=["team-events"])
 
@@ -524,8 +525,8 @@ async def get_team_event_leaderboard(
         ]
 
     result = await db.execute(
-        text("""
-            SELECT tep.user_id, p.username, p.display_name, p.avatar_url, EXISTS (SELECT 1 FROM subscriptions sb WHERE sb.owner_type = 'user' AND sb.owner_id = tep.user_id AND sb.status IN ('active', 'trialing')) AS is_plus,
+        text(f"""
+            SELECT tep.user_id, p.username, p.display_name, p.avatar_url, EXISTS (SELECT 1 FROM subscriptions sb WHERE sb.owner_type = 'user' AND sb.owner_id = tep.user_id AND sb.status IN ('active', 'trialing') AND sb.livemode = {stripe_mode.livemode_sql()}) AS is_plus,
                    tep.team_id, t.name AS team_name, t.color AS team_color,
                    COALESCE(SUM(c.value) FILTER (
                        WHERE c.review_status IS DISTINCT FROM 'flagged'
@@ -905,8 +906,8 @@ async def get_team_event_admin_summary(
     teams_comparison = sorted(team_totals.values(), key=lambda t: t["total_value"], reverse=True)
 
     top_contributors_result = await db.execute(
-        text("""
-            SELECT c.user_id, p.username, p.display_name, p.avatar_url, EXISTS (SELECT 1 FROM subscriptions sb WHERE sb.owner_type = 'user' AND sb.owner_id = c.user_id AND sb.status IN ('active', 'trialing')) AS is_plus,
+        text(f"""
+            SELECT c.user_id, p.username, p.display_name, p.avatar_url, EXISTS (SELECT 1 FROM subscriptions sb WHERE sb.owner_type = 'user' AND sb.owner_id = c.user_id AND sb.status IN ('active', 'trialing') AND sb.livemode = {stripe_mode.livemode_sql()}) AS is_plus,
                    COALESCE(SUM(c.value), 0) AS total_value, COUNT(c.id) AS submission_count
             FROM contributions c
             JOIN profiles p ON p.id = c.user_id

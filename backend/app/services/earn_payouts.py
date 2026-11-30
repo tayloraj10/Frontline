@@ -12,7 +12,7 @@ import stripe
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import settings
+from app.services import stripe_mode
 from app.services import connect
 
 logger = logging.getLogger(__name__)
@@ -30,7 +30,7 @@ async def pay_allocation(db: AsyncSession, allocation_id: UUID) -> dict:
         await db.execute(
             text("""
                 SELECT a.id, a.user_id, a.group_id, a.amount_cents, a.status, a.stripe_transfer_id,
-                       s.stripe_payment_intent_id, s.site_label
+                       s.stripe_payment_intent_id, s.site_label, s.livemode
                 FROM sponsorship_allocations a JOIN sponsorships s ON s.id = a.sponsorship_id
                 WHERE a.id = :id
             """),
@@ -41,13 +41,15 @@ async def pay_allocation(db: AsyncSession, allocation_id: UUID) -> dict:
         return {"status": "skipped"}
     if a.stripe_transfer_id or a.status == "paid_out":
         return {"status": "paid_out"}
-    if not connect.is_configured():
+    # Paid in the mode the sponsorship was funded in, to that mode's Connect account.
+    mode = stripe_mode.mode_of(a.livemode)
+    if not stripe_mode.is_configured(mode):
         return {"status": "manual"}
 
     if a.user_id is None:
-        account_id, ready = await connect.group_account_for(db, a.group_id)
+        account_id, ready = await connect.group_account_for(db, a.group_id, mode)
     else:
-        account_id, ready = await connect.account_for(db, a.user_id)
+        account_id, ready = await connect.account_for(db, a.user_id, mode)
     if not account_id or not ready:
         await db.execute(
             text("UPDATE sponsorship_allocations SET payout_error = 'Recipient has not finished payout setup' WHERE id = :id"),
@@ -68,7 +70,7 @@ async def pay_allocation(db: AsyncSession, allocation_id: UUID) -> dict:
         return {"status": "awaiting_payout_setup"}
 
     try:
-        client = stripe.StripeClient(settings.stripe_secret_key)
+        client = stripe_mode.client(mode)
         params = {
             "amount": a.amount_cents,
             "currency": "usd",
@@ -121,15 +123,15 @@ async def _tell_group_admins(db: AsyncSession, group_id: UUID, kind: str, title:
         await _tell(db, r.user_id, kind, title, body, "/earn", "Open Earn")
 
 
-async def pay_waiting_group_allocations(db: AsyncSession, group_id: UUID) -> None:
-    """Called once a group's account becomes ready: pays anything approved while it was not."""
+async def pay_waiting_group_allocations(db: AsyncSession, group_id: UUID, mode: stripe_mode.Mode | None = None) -> None:
+    """Called once a group's account in `mode` becomes ready: pays anything from that mode approved while it was not."""
     rows = (
         await db.execute(
             text("""
-                SELECT id FROM sponsorship_allocations
-                WHERE group_id = :g AND status = 'approved' AND stripe_transfer_id IS NULL
+                SELECT a.id FROM sponsorship_allocations a JOIN sponsorships s ON s.id = a.sponsorship_id
+                WHERE a.group_id = :g AND a.status = 'approved' AND a.stripe_transfer_id IS NULL AND s.livemode = :live
             """),
-            {"g": str(group_id)},
+            {"g": str(group_id), "live": stripe_mode.is_live(mode)},
         )
     ).all()
     for r in rows:

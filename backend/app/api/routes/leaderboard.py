@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.database import get_db
 from app.services.stats_window import resolve_stats_window
+from app.services import stripe_mode
 
 router = APIRouter(prefix="/campaigns", tags=["leaderboard"])
 global_router = APIRouter(prefix="/leaderboard", tags=["leaderboard"])
@@ -36,10 +37,10 @@ async def get_campaign_leaderboard(campaign_id: UUID, db: AsyncSession = Depends
 
     user_rows = (
         await db.execute(
-            text("""
+            text(f"""
                 SELECT
                     c.user_id::text,
-                    EXISTS (SELECT 1 FROM subscriptions sb WHERE sb.owner_type = 'user' AND sb.owner_id = c.user_id AND sb.status IN ('active', 'trialing')) AS is_plus,
+                    EXISTS (SELECT 1 FROM subscriptions sb WHERE sb.owner_type = 'user' AND sb.owner_id = c.user_id AND sb.status IN ('active', 'trialing') AND sb.livemode = {stripe_mode.livemode_sql()}) AS is_plus,
                     COALESCE(SUM(c.value), 0)::float             AS total_value,
                     COUNT(*)::int                                 AS contribution_count
                 FROM contributions c
@@ -114,13 +115,13 @@ async def get_campaign_leaderboard(campaign_id: UUID, db: AsyncSession = Depends
 
     group_rows = (
         await db.execute(
-            text("""
+            text(f"""
                 SELECT
                     c.group_id::text,
                     g.name,
                     g.slug,
                     g.image_url AS logo_url,
-                    EXISTS (SELECT 1 FROM subscriptions sb WHERE sb.owner_type='group' AND sb.owner_id = c.group_id AND sb.status IN ('active','trialing')) AS is_plus,
+                    EXISTS (SELECT 1 FROM subscriptions sb WHERE sb.owner_type='group' AND sb.owner_id = c.group_id AND sb.status IN ('active','trialing') AND sb.livemode = {stripe_mode.livemode_sql()}) AS is_plus,
                     COALESCE(SUM(c.value), 0)::float             AS total_value,
                     COUNT(*)::int                                 AS contribution_count
                 FROM contributions c
@@ -244,12 +245,12 @@ async def get_campaign_leaderboard_range(
     """
     rows = (
         await db.execute(
-            text("""
+            text(f"""
                 SELECT
                     c.user_id::text,
                     p.username,
                     p.display_name,
-                    p.avatar_url, EXISTS (SELECT 1 FROM subscriptions sb WHERE sb.owner_type = 'user' AND sb.owner_id = c.user_id AND sb.status IN ('active', 'trialing')) AS is_plus,
+                    p.avatar_url, EXISTS (SELECT 1 FROM subscriptions sb WHERE sb.owner_type = 'user' AND sb.owner_id = c.user_id AND sb.status IN ('active', 'trialing') AND sb.livemode = {stripe_mode.livemode_sql()}) AS is_plus,
                     COALESCE(SUM(c.value), 0)::float                          AS total_value,
                     COUNT(*)::int                                             AS contribution_count,
                     COALESCE(SUM(cl.metrics_small_bags), 0)::int              AS small_bags,
@@ -457,7 +458,7 @@ async def get_campaign_geo_stats(
     top_users = (
         await db.execute(
             text(f"""
-                SELECT c.user_id::text, p.username, p.display_name, p.avatar_url, EXISTS (SELECT 1 FROM subscriptions sb WHERE sb.owner_type = 'user' AND sb.owner_id = c.user_id AND sb.status IN ('active', 'trialing')) AS is_plus,
+                SELECT c.user_id::text, p.username, p.display_name, p.avatar_url, EXISTS (SELECT 1 FROM subscriptions sb WHERE sb.owner_type = 'user' AND sb.owner_id = c.user_id AND sb.status IN ('active', 'trialing') AND sb.livemode = {stripe_mode.livemode_sql()}) AS is_plus,
                        COALESCE(SUM(c.value), 0)::float AS total_value,
                        COUNT(*)::int                     AS contribution_count
                 FROM contributions c
@@ -510,7 +511,7 @@ async def get_campaign_geo_stats(
         await db.execute(
             text(f"""
                 SELECT c.group_id::text, g.name, g.image_url AS logo_url,
-                       EXISTS (SELECT 1 FROM subscriptions sb WHERE sb.owner_type='group' AND sb.owner_id = c.group_id AND sb.status IN ('active','trialing')) AS is_plus,
+                       EXISTS (SELECT 1 FROM subscriptions sb WHERE sb.owner_type='group' AND sb.owner_id = c.group_id AND sb.status IN ('active','trialing') AND sb.livemode = {stripe_mode.livemode_sql()}) AS is_plus,
                        COALESCE(SUM(c.value), 0)::float AS total_value,
                        COUNT(*)::int                     AS contribution_count
                 FROM contributions c
@@ -916,12 +917,12 @@ async def get_global_leaderboard(interval: str = Query("month"), db: AsyncSessio
 
     user_rows = (
         await db.execute(
-            text("""
+            text(f"""
                 SELECT
                     c.user_id::text,
                     p.username,
                     p.display_name,
-                    p.avatar_url, EXISTS (SELECT 1 FROM subscriptions sb WHERE sb.owner_type = 'user' AND sb.owner_id = c.user_id AND sb.status IN ('active', 'trialing')) AS is_plus,
+                    p.avatar_url, EXISTS (SELECT 1 FROM subscriptions sb WHERE sb.owner_type = 'user' AND sb.owner_id = c.user_id AND sb.status IN ('active', 'trialing') AND sb.livemode = {stripe_mode.livemode_sql()}) AS is_plus,
                     COALESCE(SUM(c.value), 0)::float AS total_value,
                     COUNT(*)::int                     AS contribution_count
                 FROM contributions c
@@ -938,13 +939,13 @@ async def get_global_leaderboard(interval: str = Query("month"), db: AsyncSessio
 
     group_rows = (
         await db.execute(
-            text("""
+            text(f"""
                 SELECT
                     c.group_id::text,
                     g.name,
                     g.slug,
                     g.image_url AS logo_url,
-                    EXISTS (SELECT 1 FROM subscriptions sb WHERE sb.owner_type='group' AND sb.owner_id = c.group_id AND sb.status IN ('active','trialing')) AS is_plus,
+                    EXISTS (SELECT 1 FROM subscriptions sb WHERE sb.owner_type='group' AND sb.owner_id = c.group_id AND sb.status IN ('active','trialing') AND sb.livemode = {stripe_mode.livemode_sql()}) AS is_plus,
                     COALESCE(SUM(c.value), 0)::float AS total_value,
                     COUNT(*)::int                     AS contribution_count
                 FROM contributions c

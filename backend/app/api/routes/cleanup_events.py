@@ -21,6 +21,7 @@ from app.services.event_permissions import (
 )
 from app.services.game_settings import get_game_settings
 from app.services import sponsored_cleanups
+from app.services import stripe_mode
 
 router = APIRouter(prefix="/cleanup-events", tags=["cleanup-events"])
 
@@ -640,8 +641,8 @@ async def get_cleanup_event(cleanup_id: UUID, viewer_user_id: UUID | None = None
     is_organizer = bool(viewer_user_id) and await _can_manage_event(db, row.group_id, cleanup_id, viewer_user_id)
 
     rsvp_result = await db.execute(
-        text("""
-            SELECT r.user_id, p.username, p.display_name, p.avatar_url, EXISTS (SELECT 1 FROM subscriptions sb WHERE sb.owner_type = 'user' AND sb.owner_id = r.user_id AND sb.status IN ('active', 'trialing')) AS is_plus, r.status, r.checked_in_at, r.is_organizer
+        text(f"""
+            SELECT r.user_id, p.username, p.display_name, p.avatar_url, EXISTS (SELECT 1 FROM subscriptions sb WHERE sb.owner_type = 'user' AND sb.owner_id = r.user_id AND sb.status IN ('active', 'trialing') AND sb.livemode = {stripe_mode.livemode_sql()}) AS is_plus, r.status, r.checked_in_at, r.is_organizer
             FROM cleanup_rsvps r
             JOIN profiles p ON p.id = r.user_id
             WHERE r.cleanup_id = :id

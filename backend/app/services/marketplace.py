@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.services import connect
 from app.services import marketplace_chat_filter as chat_filter
 from app.services import marketplace_payments as mp
+from app.services import stripe_mode
 from app.services.game_settings import min_payment_cents, retake_wait_hours, size_limits
 
 logger = logging.getLogger(__name__)
@@ -199,6 +200,11 @@ async def my_status(db: AsyncSession, user_id: UUID) -> dict:
     profile = (
         await db.execute(text("SELECT * FROM cleaner_profiles WHERE user_id = :u"), {"u": user_id})
     ).mappings().first()
+    if profile:  # show the active Stripe mode's Connect state under the usual names
+        profile = dict(profile)
+        for column in ("stripe_connect_account_id", "payouts_enabled"):
+            profile[column] = profile.pop(f"{column}_live") if stripe_mode.is_live() else profile.pop(column)
+            profile.pop(f"{column}_live", None)
     limit = int(await _setting(db, "marketplace_strike_limit", 3))
     days = int(await _setting(db, "marketplace_strike_window_days", 90))
     rows = (
@@ -501,7 +507,7 @@ async def create_job(
                      (customer_id, cleaner_id, origin, title, description, job_type, size, hazards_ack, address_label,
                       location, radius_m, area, time_mode, starts_at, window_start, window_end, flexible_days, expires_at,
                       price_type, price_cents, platform_fee_cents, fee_on_top, status,
-                      bag_dropoff_ok, bag_dropoff_address, bag_dropoff_note, pool_id)
+                      bag_dropoff_ok, bag_dropoff_address, bag_dropoff_note, pool_id, livemode)
                    VALUES (:cu, :cl, :o, :t, :d, :jt, :sz, true, :al,
                            CASE WHEN CAST(:wkt AS text) IS NOT NULL
                                   THEN ST_Centroid(ST_GeogFromText('SRID=4326;' || CAST(:wkt AS text))::geometry)::geography
@@ -510,7 +516,7 @@ async def create_job(
                            :rm, CASE WHEN CAST(:wkt AS text) IS NULL THEN NULL
                                      ELSE ST_GeogFromText('SRID=4326;' || CAST(:wkt AS text)) END,
                            :tm, :ss, :ws, :we, :fd, :ex, :pt, :pc, :fee, :fot, :st,
-                           :bdo, :bda, :bdn, :pool)
+                           :bdo, :bda, :bdn, :pool, :live)
                    RETURNING id"""
             ),
             {
@@ -519,7 +525,7 @@ async def create_job(
                 "ss": starts_at, "ws": window_start, "we": window_end, "fd": flexible_days, "ex": expires_at,
                 "pt": price_type, "pc": price_cents, "fee": fee_cents, "st": status,
                 "bdo": bag_dropoff_ok, "bda": bag_dropoff_address, "bdn": bag_dropoff_note,
-                "fot": pool_id is None, "pool": pool_id,
+                "fot": pool_id is None, "pool": pool_id, "live": stripe_mode.is_live(),
             },
         )
     ).first()
@@ -696,8 +702,12 @@ async def job_money_summary(db: AsyncSession, user_id: UUID, role: Literal["cust
     return {k: int(v) for k, v in row.items()}
 
 
+def _board_where() -> str:
+    return _BOARD_WHERE.replace("{card_on_file}", stripe_mode.col("hire_card_on_file"))
+
+
 _BOARD_WHERE = """WHERE j.status = 'open'
-                      AND (NOT CAST(:cards_required AS boolean) OR cu.hire_card_on_file OR j.customer_id = :u)
+                      AND (NOT CAST(:cards_required AS boolean) OR cu.{card_on_file} OR j.customer_id = :u)
                       AND (CAST(:tm AS text) IS NULL OR j.time_mode = CAST(:tm AS text))
                       AND (CAST(:jt AS text) IS NULL OR j.job_type = CAST(:jt AS text))
                       AND NOT EXISTS (SELECT 1 FROM marketplace_blocks b
@@ -721,7 +731,7 @@ async def board_pins(
     params = {"u": user_id, "tm": time_mode, "jt": job_type, "cards_required": mp.is_configured()}
     total = (
         await db.execute(
-            text(f"SELECT count(*) FROM marketplace_jobs j JOIN profiles cu ON cu.id = j.customer_id {_BOARD_WHERE}"),
+            text(f"SELECT count(*) FROM marketplace_jobs j JOIN profiles cu ON cu.id = j.customer_id {_board_where()}"),
             params,
         )
     ).scalar_one()
@@ -734,7 +744,7 @@ async def board_pins(
                            ROUND(ST_X(j.location::geometry)::numeric, 2)::float8 AS longitude
                     FROM marketplace_jobs j
                     JOIN profiles cu ON cu.id = j.customer_id
-                    {_BOARD_WHERE}
+                    {_board_where()}
                       AND j.location IS NOT NULL
                     ORDER BY CASE WHEN CAST(:lat AS float8) IS NOT NULL
                                   THEN ST_Distance(j.location, ST_SetSRID(ST_MakePoint(CAST(:lng AS float8), CAST(:lat AS float8)), 4326)::geography)
@@ -775,7 +785,7 @@ async def list_board(
                     FROM marketplace_jobs j
                     JOIN profiles cu ON cu.id = j.customer_id
                     LEFT JOIN profiles cl ON cl.id = j.cleaner_id
-                    {_BOARD_WHERE}
+                    {_board_where()}
                     ORDER BY distance_km NULLS LAST, j.created_at DESC, j.id LIMIT :lim OFFSET :off"""
             ),
             {"u": user_id, "tm": time_mode, "jt": job_type, "lim": max(1, min(limit, 50)), "off": max(0, offset), "lat": latitude, "lng": longitude, "cards_required": mp.is_configured()},
@@ -830,7 +840,7 @@ async def _require_no_active_job(db: AsyncSession, cleaner_id: UUID) -> None:
 _CANCEL_DIRECT_SQL = """UPDATE marketplace_jobs SET status = 'cancelled', cancel_reason = :r,
                           hold_status = 'refunded', payment_error = NULL WHERE id = :id"""
 _REOPEN_SQL = """UPDATE marketplace_jobs SET status = 'open', cleaner_id = NULL, accepted_at = NULL, safety_ack_at = NULL,
-                   started_at = NULL, check_in_distance_m = NULL, arrive_by = NULL, hold_status = 'none', stripe_payment_intent_id = NULL, payment_error = NULL
+                   started_at = NULL, check_in_distance_m = NULL, arrive_by = NULL, hold_status = 'none', stripe_payment_intent_id = NULL, livemode = false, payment_error = NULL
                  WHERE id = :id"""
 
 
@@ -981,7 +991,7 @@ async def _require_cleaner_ready(db: AsyncSession, user_id: UUID) -> None:
     ok = (
         await db.execute(
             text(
-                """SELECT c.status, c.payouts_enabled, p.avatar_url
+                f"""SELECT c.status, c.{stripe_mode.col("payouts_enabled")} AS payouts_enabled, p.avatar_url
                    FROM cleaner_profiles c JOIN profiles p ON p.id = c.user_id WHERE c.user_id = :u"""
             ),
             {"u": user_id},
@@ -1076,10 +1086,10 @@ async def accept_direct_job(db: AsyncSession, job_id: UUID, cleaner_id: UUID, sa
     await db.execute(
         text(
             f"""UPDATE marketplace_jobs SET status = 'accepted', accepted_at = now(), safety_ack_at = now(),
-                 hold_status = 'held', stripe_payment_intent_id = :pi, claim_count = claim_count + 1,
+                 hold_status = 'held', stripe_payment_intent_id = :pi, livemode = :live, claim_count = claim_count + 1,
                  arrive_by = {_ARRIVE_BY_SQL} WHERE id = :id"""
         ),
-        {"id": job_id, "pi": intent_id, "m": await _arrive_minutes(db)},
+        {"id": job_id, "pi": intent_id, "live": stripe_mode.is_live(), "m": await _arrive_minutes(db)},
     )
     await db.commit()
     await _notify_safe(
@@ -1141,10 +1151,10 @@ async def take_job(db: AsyncSession, job_id: UUID, cleaner_id: UUID, safety_ack:
         text(
             f"""UPDATE marketplace_jobs SET status = 'accepted', cleaner_id = :c, platform_fee_cents = :f,
                  accepted_at = now(), safety_ack_at = now(), hold_status = 'held', stripe_payment_intent_id = :pi,
-                 claim_count = claim_count + 1, arrive_by = {_ARRIVE_BY_SQL}
+                 livemode = :live, claim_count = claim_count + 1, arrive_by = {_ARRIVE_BY_SQL}
                WHERE id = :j"""
         ),
-        {"c": cleaner_id, "f": fee, "j": job_id, "pi": intent_id, "m": await _arrive_minutes(db)},
+        {"c": cleaner_id, "f": fee, "j": job_id, "pi": intent_id, "live": stripe_mode.is_live(), "m": await _arrive_minutes(db)},
     )
     await db.commit()
     await _notify_safe(

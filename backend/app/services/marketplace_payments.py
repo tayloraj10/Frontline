@@ -6,8 +6,9 @@ the cleaner's share is transferred to their Connect account and the platform kee
 cancel or refund the charge is refunded. Each call carries an idempotency key per job so a retry
 after a crash never double-charges or double-pays.
 
-Everything is a no-op when STRIPE_SECRET_KEY is unset, so local dev and seeded demo jobs keep
-working as status flags only.
+Everything is a no-op when the active Stripe mode has no key, so local dev and seeded demo jobs keep
+working as status flags only. A job's charge, payout and refund all happen in the mode the job was charged
+in (marketplace_jobs.livemode), so flipping STRIPE_MODE never strands a held job.
 """
 
 import logging
@@ -20,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.services import connect
 from app.services import payments as payments_service
+from app.services import stripe_mode
 from app.services.stripe_return import stripe_return_url
 
 logger = logging.getLogger(__name__)
@@ -29,17 +31,23 @@ class PaymentError(Exception):
     pass
 
 
-def is_configured() -> bool:
-    return bool(settings.stripe_secret_key)
+def is_configured(mode: stripe_mode.Mode | None = None) -> bool:
+    return stripe_mode.is_configured(mode)
 
 
-def _client() -> stripe.StripeClient:
-    return stripe.StripeClient(settings.stripe_secret_key)
+def _client(mode: stripe_mode.Mode | None = None) -> stripe.StripeClient:
+    return stripe_mode.client(mode)
+
+
+def _job_mode(job: dict) -> stripe_mode.Mode:
+    """The mode a job's money lives in. Jobs from before the switch have livemode false (sandbox)."""
+    return stripe_mode.mode_of(bool(job.get("livemode")))
 
 
 async def _customer_id(db: AsyncSession, user_id: UUID) -> str | None:
-    row = (await db.execute(text("SELECT stripe_customer_id FROM profiles WHERE id = :u"), {"u": user_id})).first()
-    return row.stripe_customer_id if row else None
+    column = stripe_mode.col("stripe_customer_id")
+    row = (await db.execute(text(f"SELECT {column} AS c FROM profiles WHERE id = :u"), {"u": user_id})).first()
+    return row.c if row else None
 
 
 def _cards(customer_id: str) -> list:
@@ -51,7 +59,8 @@ async def card_status(db: AsyncSession, user_id: UUID) -> dict:
         return {"configured": False, "has_card": True}
     customer_id = await _customer_id(db, user_id)
     cards = _cards(customer_id) if customer_id else []
-    await db.execute(text("UPDATE profiles SET hire_card_on_file = :c WHERE id = :u"), {"c": bool(cards), "u": user_id})
+    column = stripe_mode.col("hire_card_on_file")
+    await db.execute(text(f"UPDATE profiles SET {column} = :c WHERE id = :u"), {"c": bool(cards), "u": user_id})
     await db.commit()
     if not cards:
         return {"configured": True, "has_card": False}
@@ -86,8 +95,9 @@ def charge_total(job: dict) -> int:
 
 
 async def charge_job(db: AsyncSession, job: dict) -> str | None:
-    """Charges the customer's saved card for the job price. Returns the PaymentIntent id (None when
-    payments are off). Raises PaymentError with a message safe to show."""
+    """Charges the customer's saved card for the job price in the current mode. Returns the PaymentIntent id
+    (None when payments are off); the caller stores it with livemode = stripe_mode.is_live(). Raises
+    PaymentError with a message safe to show."""
     if not is_configured():
         return None
     customer_id = await _customer_id(db, job["customer_id"])
@@ -127,13 +137,15 @@ async def pay_out(db: AsyncSession, job: dict) -> str | None:
     """Transfers the cleaner's share. Returns the transfer id, or None when there is nothing to move
     (payments off, or a job that was never charged through Stripe)."""
     pool_job = bool(job.get("pool_id"))
-    if not is_configured() or not (job.get("stripe_payment_intent_id") or pool_job):
+    mode = _job_mode(job)
+    if not is_configured(mode) or not (job.get("stripe_payment_intent_id") or pool_job):
         return None
     if job.get("stripe_transfer_id"):
         return job["stripe_transfer_id"]
+    account_column = stripe_mode.col("stripe_connect_account_id", mode)
     row = (
         await db.execute(
-            text("SELECT stripe_connect_account_id, payouts_enabled FROM cleaner_profiles WHERE user_id = :u"),
+            text(f"SELECT {account_column} AS stripe_connect_account_id FROM cleaner_profiles WHERE user_id = :u"),
             {"u": job["cleaner_id"]},
         )
     ).first()
@@ -141,7 +153,7 @@ async def pay_out(db: AsyncSession, job: dict) -> str | None:
         raise PaymentError("The cleaner has not set up payouts yet.")
     payout = job["price_cents"] if job.get("fee_on_top") else job["price_cents"] - (job["platform_fee_cents"] or 0)
     try:
-        client = _client()
+        client = _client(mode)
         params = {
             "amount": payout,
             "currency": "usd",
@@ -165,10 +177,11 @@ async def pay_out(db: AsyncSession, job: dict) -> str | None:
 
 async def refund(job: dict) -> None:
     """Refunds the customer's charge in full. No-op when there was no Stripe charge."""
-    if not is_configured() or not job.get("stripe_payment_intent_id"):
+    mode = _job_mode(job)
+    if not is_configured(mode) or not job.get("stripe_payment_intent_id"):
         return
     try:
-        _client().refunds.create(
+        _client(mode).refunds.create(
             params={"payment_intent": job["stripe_payment_intent_id"]},
             options={"idempotency_key": f"mk-refund-{job['id']}-{job.get('claim_count') or 0}"},
         )

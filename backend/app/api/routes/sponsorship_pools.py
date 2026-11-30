@@ -6,10 +6,11 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.auth import CurrentUser, optional_user, require_user
+from app.core.auth import CurrentUser, optional_user, require_admin, require_user
 from app.core.rate_limit import limit_money, limit_writes
 from app.db.database import get_db
 from app.services import sponsorship_pools as pools
+from app.services.admin_roles import is_site_admin
 
 router = APIRouter(prefix="/sponsorship-pools", tags=["sponsorship-pools"])
 
@@ -154,7 +155,7 @@ async def contribute(
 @router.post("/{pool_id}/cancel", dependencies=[Depends(limit_money)])
 async def cancel(pool_id: UUID, user: CurrentUser = Depends(require_user), db: AsyncSession = Depends(get_db)):
     try:
-        await pools.cancel_pool(db, pool_id, user.id, user.is_admin)
+        await pools.cancel_pool(db, pool_id, user.id, await is_site_admin(db, user.id))
     except pools.PoolError as e:
         raise _wrap(e) from e
     return {"ok": True}
@@ -167,7 +168,7 @@ async def change_plan(
 ):
     try:
         return await pools.change_payout_plan(
-            db, pool_id, user.id, user.is_admin, payload.payout_rule,
+            db, pool_id, user.id, await is_site_admin(db, user.id), payload.payout_rule,
             kind=payload.kind, group_id=payload.group_id, note=payload.note, date=payload.date,
         )
     except pools.PoolError as e:
@@ -179,7 +180,7 @@ async def run_with_raised(
     pool_id: UUID, user: CurrentUser = Depends(require_user), db: AsyncSession = Depends(get_db)
 ):
     try:
-        return await pools.run_with_raised(db, pool_id, user.id, user.is_admin)
+        return await pools.run_with_raised(db, pool_id, user.id, await is_site_admin(db, user.id))
     except pools.PoolError as e:
         raise _wrap(e) from e
 
@@ -190,7 +191,7 @@ async def extend(
     user: CurrentUser = Depends(require_user), db: AsyncSession = Depends(get_db),
 ):
     try:
-        return await pools.extend_pool(db, pool_id, user.id, user.is_admin, payload.days)
+        return await pools.extend_pool(db, pool_id, user.id, await is_site_admin(db, user.id), payload.days)
     except pools.PoolError as e:
         raise _wrap(e) from e
 
@@ -232,7 +233,7 @@ async def approve_job(
     pool_id: UUID, job_id: UUID, user: CurrentUser = Depends(require_user), db: AsyncSession = Depends(get_db)
 ):
     try:
-        return await pools.approve_job(db, pool_id, job_id, user.id, user.is_admin)
+        return await pools.approve_job(db, pool_id, job_id, user.id, await is_site_admin(db, user.id))
     except pools.PoolError as e:
         raise _wrap(e) from e
 
@@ -243,7 +244,7 @@ async def dispute_job(
     user: CurrentUser = Depends(require_user), db: AsyncSession = Depends(get_db),
 ):
     try:
-        return await pools.dispute_job(db, pool_id, job_id, user.id, user.is_admin, payload.details)
+        return await pools.dispute_job(db, pool_id, job_id, user.id, await is_site_admin(db, user.id), payload.details)
     except pools.PoolError as e:
         raise _wrap(e) from e
 
@@ -251,17 +252,15 @@ async def dispute_job(
 @router.post("/{pool_id}/close", dependencies=[Depends(limit_money)])
 async def close_pool(pool_id: UUID, user: CurrentUser = Depends(require_user), db: AsyncSession = Depends(get_db)):
     try:
-        return await pools.close_pool(db, pool_id, user.id, user.is_admin)
+        return await pools.close_pool(db, pool_id, user.id, await is_site_admin(db, user.id))
     except pools.PoolError as e:
         raise _wrap(e) from e
 
 
 @router.post("/{pool_id}/freeze", dependencies=[Depends(limit_money)])
 async def freeze_pool(
-    pool_id: UUID, payload: FreezeRequest, user: CurrentUser = Depends(require_user), db: AsyncSession = Depends(get_db)
+    pool_id: UUID, payload: FreezeRequest, user: CurrentUser = Depends(require_admin), db: AsyncSession = Depends(get_db)
 ):
-    if not user.is_admin:
-        raise HTTPException(403, "Admins only.")
     try:
         return await pools.set_frozen(db, pool_id, payload.frozen)
     except pools.PoolError as e:

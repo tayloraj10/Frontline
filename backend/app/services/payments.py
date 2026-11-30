@@ -14,7 +14,7 @@ import stripe
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import settings
+from app.services import stripe_mode
 from app.services.game_settings import get_game_settings
 
 logger = logging.getLogger(__name__)
@@ -23,9 +23,7 @@ OwnerType = Literal["user", "group"]
 
 
 def _client() -> stripe.StripeClient:
-    if not settings.stripe_secret_key:
-        raise RuntimeError("STRIPE_SECRET_KEY is not configured.")
-    return stripe.StripeClient(settings.stripe_secret_key)
+    return stripe_mode.client()
 
 
 async def _owner_table(owner_type: OwnerType) -> str:
@@ -36,12 +34,13 @@ async def get_or_create_customer(
     db: AsyncSession, owner_type: OwnerType, owner_id: UUID, email: str | None, name: str | None
 ) -> str:
     """Returns the Stripe Customer id for this owner, creating one (and persisting it)
-    the first time. profiles/groups.stripe_customer_id is the cache; Stripe is the
-    source of truth for everything else about the customer."""
+    the first time. profiles/groups.stripe_customer_id (stripe_customer_id_live in live mode) is
+    the cache; Stripe is the source of truth for everything else about the customer."""
     table = await _owner_table(owner_type)
+    column = stripe_mode.col("stripe_customer_id")
     row = (
         await db.execute(
-            text(f"SELECT stripe_customer_id FROM {table} WHERE id = :id"),
+            text(f"SELECT {column} AS stripe_customer_id FROM {table} WHERE id = :id"),
             {"id": str(owner_id)},
         )
     ).fetchone()
@@ -59,7 +58,7 @@ async def get_or_create_customer(
         }
     )
     await db.execute(
-        text(f"UPDATE {table} SET stripe_customer_id = :cid WHERE id = :id"),
+        text(f"UPDATE {table} SET {column} = :cid WHERE id = :id"),
         {"cid": customer.id, "id": str(owner_id)},
     )
     await db.commit()
@@ -67,11 +66,12 @@ async def get_or_create_customer(
 
 
 def price_id_for(owner_type: OwnerType) -> str:
-    price_id = settings.stripe_price_id_individual if owner_type == "user" else settings.stripe_price_id_group
+    price_id = stripe_mode.price_id(owner_type)
     if not price_id:
+        mode = stripe_mode.current_mode().upper()
         raise RuntimeError(
             f"No Stripe price configured for owner_type={owner_type} "
-            f"(set STRIPE_PRICE_ID_{'INDIVIDUAL' if owner_type == 'user' else 'GROUP'})."
+            f"(set STRIPE_{mode}_PRICE_ID_{'INDIVIDUAL' if owner_type == 'user' else 'GROUP'})."
         )
     return price_id
 
@@ -102,18 +102,18 @@ def create_portal_session(*, customer_id: str, return_url: str) -> str:
     return session.url
 
 
-async def record_webhook_event_once(db: AsyncSession, event_id: str, event_type: str) -> bool:
+async def record_webhook_event_once(db: AsyncSession, event_id: str, event_type: str, livemode: bool = False) -> bool:
     """Records a Stripe webhook event id, returning True the first time it's seen and
     False on any retried delivery (Stripe delivers at-least-once, including retrying
     2xx-acknowledged events it didn't get a fast-enough response for)."""
     result = await db.execute(
         text("""
-            INSERT INTO stripe_webhook_events (id, type)
-            VALUES (:id, :type)
+            INSERT INTO stripe_webhook_events (id, type, livemode)
+            VALUES (:id, :type, :livemode)
             ON CONFLICT (id) DO NOTHING
             RETURNING id
         """),
-        {"id": event_id, "type": event_type},
+        {"id": event_id, "type": event_type, "livemode": livemode},
     )
     await db.commit()
     return result.fetchone() is not None
@@ -125,9 +125,9 @@ async def has_premium(db: AsyncSession, owner_type: OwnerType, owner_id: UUID) -
             text("""
                 SELECT 1 FROM subscriptions
                 WHERE owner_type = :owner_type AND owner_id = :owner_id
-                  AND status IN ('active', 'trialing')
+                  AND status IN ('active', 'trialing') AND livemode = :livemode
             """),
-            {"owner_type": owner_type, "owner_id": str(owner_id)},
+            {"owner_type": owner_type, "owner_id": str(owner_id), "livemode": stripe_mode.is_live()},
         )
     ).fetchone()
     return row is not None
@@ -143,11 +143,11 @@ async def get_subscription_summary(db: AsyncSession, owner_type: OwnerType, owne
                        stripe_subscription_id LIKE 'mock\\_%' AS is_mock
                 FROM subscriptions
                 WHERE owner_type = :owner_type AND owner_id = :owner_id
-                  AND status IN ('active', 'trialing')
+                  AND status IN ('active', 'trialing') AND livemode = :livemode
                 ORDER BY created_at DESC
                 LIMIT 1
             """),
-            {"owner_type": owner_type, "owner_id": str(owner_id)},
+            {"owner_type": owner_type, "owner_id": str(owner_id), "livemode": stripe_mode.is_live()},
         )
     ).fetchone()
     game_settings = await get_game_settings(db)
@@ -192,10 +192,10 @@ async def upsert_subscription_from_stripe(db: AsyncSession, subscription: dict) 
         text("""
             INSERT INTO subscriptions
                 (owner_type, owner_id, stripe_customer_id, stripe_subscription_id, stripe_price_id,
-                 status, current_period_end, cancel_at_period_end, updated_at)
+                 status, current_period_end, cancel_at_period_end, livemode, updated_at)
             VALUES
                 (:owner_type, :owner_id, :customer_id, :subscription_id, :price_id,
-                 :status, to_timestamp(:current_period_end), :cancel_at_period_end, now())
+                 :status, to_timestamp(:current_period_end), :cancel_at_period_end, :livemode, now())
             ON CONFLICT (stripe_subscription_id) DO UPDATE SET
                 stripe_price_id = EXCLUDED.stripe_price_id,
                 status = EXCLUDED.status,
@@ -212,6 +212,7 @@ async def upsert_subscription_from_stripe(db: AsyncSession, subscription: dict) 
             "status": subscription.get("status"),
             "current_period_end": current_period_end,
             "cancel_at_period_end": bool(subscription.get("cancel_at_period_end")),
+            "livemode": bool(subscription.get("livemode")),
         },
     )
     await db.commit()
