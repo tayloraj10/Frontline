@@ -31,8 +31,9 @@ const SECTIONS: Section[] = [
           <li><B>Hire:</B> a customer posts a paid cleaning job, a cleaner takes it, the customer pays, the cleaner is paid.</li>
         </UL>
         <P>
-          Cleaners and groups receive money through <B>Stripe Connect Express</B> accounts. They set up a bank account or debit card on
-          Stripe&apos;s own pages, so we never see or store bank details. Our side only keeps the account id and a payouts_enabled flag.
+          People and groups receive money through <B>Stripe Connect Express</B> accounts. A person has one account for both Earn payouts
+          and Hire jobs, whether they set it up on the Earn page or on their cleaner profile. They add a bank account or debit card on
+          Stripe&apos;s own pages, so we never see or store bank details. Our side only keeps the account id and whether payouts are enabled.
         </P>
       </>
     ),
@@ -137,7 +138,7 @@ const SECTIONS: Section[] = [
           <li>customer.subscription.updated and .deleted: keeps Plus status in sync.</li>
           <li>invoice.payment_failed: logged for follow up.</li>
           <li>charge.refunded: marks a sponsorship refunded.</li>
-          <li>account.updated: keeps a cleaner or group payouts_enabled flag in step with Stripe.</li>
+          <li>account.updated: keeps a person&apos;s or group&apos;s payouts_enabled flag in step with Stripe.</li>
           <li>charge.dispute.created and transfer.reversed: money may have left, so every admin gets an alert. Review in Stripe before any related payout moves.</li>
         </UL>
         <P>
@@ -158,7 +159,7 @@ const SECTIONS: Section[] = [
           <li><B>Disputes:</B> read the chat and photos, then refund the customer or release to the cleaner.</li>
           <li><B>Strikes:</B> reinstate a suspended cleaner from the cleaner list after a conversation.</li>
           <li><B>Alerts:</B> chargebacks, reversed payouts and a stalled sweep arrive as admin notifications.</li>
-          <li><B>A cleaner says they were not paid:</B> check payouts_enabled for them first. If their Stripe account is not finished, nothing can transfer. Then check the Stripe dashboard transfers list.</li>
+          <li><B>A cleaner says they were not paid:</B> find their account in the Stripe dashboard (Connect, Accounts) and check that payouts are enabled. If their setup is not finished, nothing can transfer. Then check the Stripe dashboard transfers list.</li>
           <li><B>Refunds:</B> issue them in the Stripe dashboard. The webhook updates our rows.</li>
           <li>Incident steps are in dev-docs/payments-incident-runbook.md.</li>
         </UL>

@@ -25,13 +25,14 @@ HAPPENED = """(
 async def get_impact_summary(db: AsyncSession) -> dict:
     money = (
         await db.execute(
-            text("""
+            text(f"""
                 SELECT
                     COALESCE(SUM(amount_cents) FILTER (WHERE status IN ('funded', 'released', 'exhausted') AND model <> 'general'), 0)::bigint AS sponsored_cents,
                     COUNT(*) FILTER (WHERE status IN ('funded', 'released', 'exhausted') AND model <> 'general')::int AS sponsorship_count,
                     COALESCE(SUM(amount_cents) FILTER (WHERE status IN ('funded', 'released', 'exhausted') AND model = 'general'), 0)::bigint AS donated_cents,
                     COUNT(*) FILTER (WHERE status IN ('funded', 'released', 'exhausted') AND model = 'general')::int AS donation_count
                 FROM sponsorships
+                WHERE livemode = {stripe_mode.livemode_sql()}
             """)
         )
     ).one()
@@ -46,17 +47,19 @@ async def get_impact_summary(db: AsyncSession) -> dict:
                                      date_trunc('month', now()), interval '1 month') AS m
                 LEFT JOIN sponsorships s
                   ON date_trunc('month', s.funded_at) = m AND s.status IN ('funded', 'released', 'exhausted')
+                 AND s.livemode = {stripe_mode.livemode_sql()}
                 GROUP BY m ORDER BY m
             """)
         )
     ).mappings().all()
     ledger = (
         await db.execute(
-            text("""
+            text(f"""
                 SELECT
-                    COALESCE(SUM(amount_cents) FILTER (WHERE status = 'approved'), 0)::bigint AS owed_cents,
-                    COALESCE(SUM(amount_cents) FILTER (WHERE status = 'paid_out'), 0)::bigint AS paid_cents
-                FROM sponsorship_allocations
+                    COALESCE(SUM(a.amount_cents) FILTER (WHERE a.status = 'approved'), 0)::bigint AS owed_cents,
+                    COALESCE(SUM(a.amount_cents) FILTER (WHERE a.status = 'paid_out'), 0)::bigint AS paid_cents
+                FROM sponsorship_allocations a
+                JOIN sponsorships s ON s.id = a.sponsorship_id AND s.livemode = {stripe_mode.livemode_sql()}
             """)
         )
     ).one()
