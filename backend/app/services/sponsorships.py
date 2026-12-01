@@ -447,6 +447,43 @@ async def list_sponsorships(db: AsyncSession, status: str | None = None) -> list
     return [dict(r) for r in rows]
 
 
+async def list_my_sponsorships(db: AsyncSession, user_id: UUID) -> list[dict]:
+    """Everything the caller sponsored, their own or through a business they created, newest first.
+    Unpaid checkouts are left out. Add money top-ups carry the label of the site they went to."""
+    rows = (
+        await db.execute(
+            text("""
+                SELECT s.id, s.model, s.target_type, s.status, s.amount_cents, s.remaining_cents,
+                       s.refunded_cents, s.created_at, s.cancelled_at, s.topup_of,
+                       COALESCE(s.site_label, p.site_label) AS site_label,
+                       COALESCE(s.area_name, p.area_name) AS area_name,
+                       s.target_group_id, tg.name AS target_group_name
+                FROM sponsorships s
+                LEFT JOIN sponsorships p ON p.id = s.topup_of
+                LEFT JOIN groups tg ON tg.id = s.target_group_id
+                WHERE s.status <> 'pending_funding'
+                  AND (s.sponsor_user_id = :u
+                       OR s.sponsor_business_id IN (SELECT b.id FROM partner_businesses b WHERE b.created_by = :u))
+                ORDER BY s.created_at DESC
+                LIMIT 200
+            """),
+            {"u": str(user_id)},
+        )
+    ).mappings().all()
+    return [
+        {
+            **{k: v for k, v in dict(r).items() if k not in ("id", "created_at", "cancelled_at", "target_group_id", "topup_of")},
+            "id": str(r["id"]),
+            "created_at": r["created_at"].isoformat(),
+            "cancelled_at": r["cancelled_at"].isoformat() if r["cancelled_at"] else None,
+            "target_group_id": str(r["target_group_id"]) if r["target_group_id"] else None,
+            "is_topup": r["topup_of"] is not None,
+            "topup_of": str(r["topup_of"]) if r["topup_of"] else None,
+        }
+        for r in rows
+    ]
+
+
 async def create_topup_checkout_session(
     db: AsyncSession,
     *,

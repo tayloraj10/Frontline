@@ -312,8 +312,8 @@ export default async function ImpactPage({ searchParams }: { searchParams: Promi
           </Link>
           <Link href="/fund/jobs">
             <Card interactive padding="lg" className="h-full">
-              <p className="font-display text-base font-extrabold text-zinc-100">My bookings</p>
-              <p className="mt-1 text-sm text-zinc-400">Every job you posted or took, with its payment status.</p>
+              <p className="font-display text-base font-extrabold text-zinc-100">My activity</p>
+              <p className="mt-1 text-sm text-zinc-400">Every job, sponsorship and claim, with its status.</p>
             </Card>
           </Link>
         </div>

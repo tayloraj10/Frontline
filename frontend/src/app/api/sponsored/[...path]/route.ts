@@ -21,10 +21,13 @@ const USER_GET = [
   /^fee$/,
   /^my-limits$/,
   /^claims\/mine$/,
+  /^mine$/,
+  /^claims\/history$/,
   new RegExp(`^${UUID}/claim/result$`),
   /^payouts\/status$/,
   new RegExp(`^groups/${UUID}/payouts/status$`),
   new RegExp(`^groups/${UUID}/earning-limit$`),
+  new RegExp(`^groups/${UUID}/earnings$`),
   new RegExp(`^${UUID}/cancel-preview$`),
 ];
 const USER_POST = [

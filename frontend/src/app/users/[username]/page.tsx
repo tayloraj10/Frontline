@@ -344,8 +344,8 @@ export default async function UserProfilePage({ params }: Props) {
             href="/fund/jobs"
             className="flex min-h-14 flex-col justify-center rounded-[20px] bg-zinc-900 px-5 py-3 touch-manipulation active:scale-[0.98]"
           >
-            <span className="text-sm font-extrabold text-zinc-100">My bookings</span>
-            <span className="text-xs text-zinc-500">Jobs you posted or took</span>
+            <span className="text-sm font-extrabold text-zinc-100">My activity</span>
+            <span className="text-xs text-zinc-500">Jobs, sponsorships, claims</span>
           </Link>
           <Link
             href="/earn/profile"
