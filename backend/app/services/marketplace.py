@@ -668,7 +668,8 @@ async def list_my_jobs(db: AsyncSession, user_id: UUID, role: Literal["customer"
                     FROM marketplace_jobs j
                     JOIN profiles cu ON cu.id = j.customer_id
                     LEFT JOIN profiles cl ON cl.id = j.cleaner_id
-                    WHERE j.{col} = :u ORDER BY j.created_at DESC LIMIT 100"""
+                    WHERE j.{col} = :u AND j.livemode = {stripe_mode.livemode_sql()}
+                    ORDER BY j.created_at DESC LIMIT 100"""
             ),
             {"u": user_id},
         )
@@ -678,7 +679,7 @@ async def list_my_jobs(db: AsyncSession, user_id: UUID, role: Literal["customer"
 
 async def job_money_summary(db: AsyncSession, user_id: UUID, role: Literal["customer", "cleaner"]) -> dict:
     """Lifetime totals for My bookings: money already paid out (spent or earned), plus money held for
-    jobs still in flight. Covers every job, not just the 100 the list shows."""
+    jobs still in flight. Covers every job in the current Stripe mode, not just the 100 the list shows."""
     col = "customer_id" if role == "customer" else "cleaner_id"
     if role == "customer":
         amount = "j.price_cents + CASE WHEN j.fee_on_top THEN coalesce(j.platform_fee_cents, 0) ELSE 0 END"
@@ -694,7 +695,7 @@ async def job_money_summary(db: AsyncSession, user_id: UUID, role: Literal["cust
                                  AND j.status IN ('accepted', 'in_progress', 'completed')), 0) AS pending_cents,
                       count(*) FILTER (WHERE j.hold_status = 'held'
                                  AND j.status IN ('accepted', 'in_progress', 'completed')) AS pending_jobs
-                    FROM marketplace_jobs j WHERE j.{col} = :u"""
+                    FROM marketplace_jobs j WHERE j.{col} = :u AND j.livemode = {stripe_mode.livemode_sql()}"""
             ),
             {"u": user_id},
         )
