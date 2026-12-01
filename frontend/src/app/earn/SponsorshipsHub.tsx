@@ -26,6 +26,11 @@ import { MapPin, Users } from "lucide-react";
 import { useDebouncedValue } from "@/lib/useDebouncedValue";
 import AllocationReview from "./AllocationReview";
 import DonateCard from "@/components/billing/DonateCard";
+import ServiceFeeBreakdown, {
+  maxPaymentMessage,
+  useMaxPaymentCents,
+  useServiceFee,
+} from "@/components/billing/ServiceFeeBreakdown";
 import SitePlacePicker, {
   EMPTY_SITE,
   sitePlaceProblem,
@@ -441,10 +446,13 @@ export default function SponsorshipsHub({
   }, [statusFilter, isAdmin]);
 
   const totalCents = Math.round(parseFloat(amountDollars) * 100) || 0;
+  const feePercent = useServiceFee();
+  const maxCents = useMaxPaymentCents();
   const debouncedAmount = useDebouncedValue(amountDollars);
   const amountTooLow =
     debouncedAmount !== "" &&
     Math.round(parseFloat(debouncedAmount) * 100 || 0) < minCents;
+  const amountTooHigh = Math.round(parseFloat(debouncedAmount) * 100 || 0) > maxCents;
   const unitCentsNow = Math.round(parseFloat(ruleDollars) * 100) || 0;
   const bagsNow = Math.min(100, Math.max(1, parseInt(maxBags, 10) || 1));
   const peoplePlanned = Math.min(
@@ -521,6 +529,7 @@ export default function SponsorshipsHub({
       else if (!(totalCents > 0)) problem = "Enter a valid amount.";
       else if (totalCents < minCents)
         problem = `The minimum sponsorship is ${usdText(minCents)}.`;
+      else if (totalCents > maxCents) problem = maxPaymentMessage(maxCents);
     }
     if (problem) return setCreateError(problem);
     goStep(step + 1);
@@ -555,6 +564,10 @@ export default function SponsorshipsHub({
     }
     if (amountCents < minCents) {
       setCreateError(`The minimum sponsorship is ${usdText(minCents)}.`);
+      return;
+    }
+    if (amountCents > maxCents) {
+      setCreateError(maxPaymentMessage(maxCents));
       return;
     }
     if (sponsorMode === "business" && !businessId) {
@@ -945,7 +958,7 @@ export default function SponsorshipsHub({
                     inputMode="decimal"
                     min={String(minCents / 100)}
                     step="1"
-                    className={amountTooLow ? "!text-amber-400" : undefined}
+                    className={amountTooLow || amountTooHigh ? "!text-amber-400" : undefined}
                     value={amountDollars}
                     onChange={(e) => setAmountDollars(e.target.value)}
                   />
@@ -956,6 +969,14 @@ export default function SponsorshipsHub({
                     >
                       Under the {usdText(minCents)} minimum. Raise the amount to
                       continue.
+                    </p>
+                  )}
+                  {amountTooHigh && (
+                    <p
+                      role="alert"
+                      className="mt-1.5 text-xs font-medium text-amber-400"
+                    >
+                      {maxPaymentMessage(maxCents)} Lower the amount to continue.
                     </p>
                   )}
                   <div className="mt-2 flex flex-wrap gap-2">
@@ -976,6 +997,12 @@ export default function SponsorshipsHub({
                     ))}
                   </div>
                 </Field>
+
+                <ServiceFeeBreakdown
+                  amountCents={totalCents}
+                  feePercent={feePercent}
+                  note="The service fee is added on top, so the whole amount goes to cleanups."
+                />
 
                 {perJobCents > 0 && ruleType !== "single" && (
                   <div className="space-y-2 rounded-2xl bg-zinc-900 p-3 text-sm ring-1 ring-inset ring-zinc-800">
@@ -1115,6 +1142,7 @@ export default function SponsorshipsHub({
                   </span>
                   . It is only paid out after the work is verified.
                 </p>
+                <ServiceFeeBreakdown amountCents={totalCents} feePercent={feePercent} />
                 <ChoiceChips
                   value={sponsorMode}
                   onChange={(v) => {

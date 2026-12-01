@@ -6,6 +6,7 @@ import Button from "@/components/ui/Button";
 import { Field, Note, TextInput } from "@/components/ui/fields";
 import LoginPrompt from "@/components/ui/LoginPrompt";
 import { usd, type SponsorshipPool } from "@/lib/sponsorshipPools";
+import ServiceFeeBreakdown, { useServiceFee } from "@/components/billing/ServiceFeeBreakdown";
 
 const PRESETS = [500, 1000, 2500, 5000];
 
@@ -24,6 +25,10 @@ export default function PoolActions({ pool, loggedIn = true }: { pool: Sponsorsh
   const [confirmCancel, setConfirmCancel] = useState(false);
   const remaining = pool.goal_cents - pool.raised_cents;
   const base = `/api/sponsorship-pools/${pool.id}`;
+  const feePercent = useServiceFee();
+  // The server caps a contribution at what is still needed, so the breakdown does too.
+  const entered = custom ? Math.round(parseFloat(custom) * 100) || 0 : cents;
+  const counted = Math.max(0, Math.min(entered, remaining));
 
   const pay = async () => {
     const amount = custom ? Math.round(parseFloat(custom) * 100) : cents;
@@ -95,6 +100,12 @@ export default function PoolActions({ pool, loggedIn = true }: { pool: Sponsorsh
           onChange={(e) => setCustom(e.target.value.replace(/[^0-9.]/g, ""))}
         />
       </Field>
+      <ServiceFeeBreakdown
+        amountCents={counted}
+        feePercent={feePercent}
+        label="Goes toward the goal"
+        note="The service fee is added on top. If the goal is not met, you get everything back, fee included."
+      />
       {error && <Note tone="warn">{error}</Note>}
       <Button className="w-full" loading={busy === "pay"} onClick={pay}>
         Chip in

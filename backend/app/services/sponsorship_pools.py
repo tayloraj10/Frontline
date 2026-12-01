@@ -20,13 +20,20 @@ from app.core.config import settings
 from app.services import stripe_mode
 from app.services import connect, sponsored_cleanups
 from app.services.marketplace import _notify_safe
-from app.services.game_settings import min_payment_cents
+from app.services.game_settings import (
+    MIN_SMALL_PAYMENT_CENTS,
+    max_payment_cents,
+    max_payment_message,
+    min_payment_cents,
+    min_payment_message,
+    platform_fee_cents,
+    platform_fee_percent,
+)
 
 logger = logging.getLogger(__name__)
 
 
-MAX_GOAL_CENTS = 500_000
-MIN_CONTRIBUTION_CENTS = 500
+MIN_CONTRIBUTION_CENTS = MIN_SMALL_PAYMENT_CENTS
 POOL_DAYS_DEFAULT = 30
 POOL_DAYS_MAX = 90
 MISSED_DAYS = 14  # how long a pool that missed its goal (or whose hand-off fell through) waits for the starter before refunding
@@ -169,11 +176,13 @@ async def create_pool(
     title = (title or "").strip()
     if not 3 <= len(title) <= 80:
         raise PoolError(422, "Give the pool a title of 3 to 80 characters.")
+    # The goal becomes one sponsorship once it is met, so it follows the same payment limits.
     min_goal = await min_payment_cents(db)
-    if not min_goal <= goal_cents <= MAX_GOAL_CENTS:
-        raise PoolError(
-            422, f"Goal must be between ${min_goal // 100} and ${MAX_GOAL_CENTS // 100}."
-        )
+    if goal_cents < min_goal:
+        raise PoolError(422, min_payment_message(min_goal, "goal"))
+    max_goal = await max_payment_cents(db)
+    if goal_cents > max_goal:
+        raise PoolError(422, max_payment_message(max_goal, "goal"))
     if model not in ("site", "group_area"):
         raise PoolError(422, "A pool funds a cleanup site or a group area.")
     message = (message or "").strip()[:500] or None
@@ -242,7 +251,8 @@ async def _refund_contributions(db: AsyncSession, pool_id: UUID, only_id: str | 
     rows = (
         await db.execute(
             text("""
-                SELECT id, user_id, amount_cents, stripe_payment_intent_id, livemode
+                SELECT id, user_id, stripe_payment_intent_id, livemode,
+                       amount_cents + CASE WHEN fee_on_top THEN platform_fee_cents ELSE 0 END AS charged_cents
                 FROM sponsorship_pool_contributions
                 WHERE pool_id = :p AND status = 'paid' AND (CAST(:only AS uuid) IS NULL OR id = CAST(:only AS uuid))
             """),
@@ -268,7 +278,7 @@ async def _refund_contributions(db: AsyncSession, pool_id: UUID, only_id: str | 
             done += 1
             await _notify_safe(
                 db, r.user_id, "sponsorship_pool_refunded", "Pool refunded",
-                f"${r.amount_cents / 100:.2f} is on its way back to your card.", "/fund", "Open",
+                f"${r.charged_cents / 100:.2f} is on its way back to your card.", "/fund", "Open",
             )
         except Exception:
             await db.rollback()
@@ -491,13 +501,17 @@ async def start_contribution(
         raise PoolError(422, f"The minimum contribution is ${MIN_CONTRIBUTION_CENTS // 100}.")
     # Never collect more than the pool still needs (the last contributor tops it off exactly).
     amount_cents = min(amount_cents, remaining)
+    # Service fee on top, like Hire jobs: the whole amount counts toward the goal. Refunds give it back.
+    fee_pct = await platform_fee_percent(db)
+    fee_cents = platform_fee_cents(amount_cents, fee_pct)
     row = (
         await db.execute(
             text("""
-                INSERT INTO sponsorship_pool_contributions (pool_id, user_id, amount_cents, livemode)
-                VALUES (:p, :u, :a, :live) RETURNING id
+                INSERT INTO sponsorship_pool_contributions
+                    (pool_id, user_id, amount_cents, livemode, platform_fee_cents, fee_on_top)
+                VALUES (:p, :u, :a, :live, :fee, true) RETURNING id
             """),
-            {"p": str(pool_id), "u": str(user_id), "a": amount_cents, "live": stripe_mode.is_live()},
+            {"p": str(pool_id), "u": str(user_id), "a": amount_cents, "live": stripe_mode.is_live(), "fee": fee_cents},
         )
     ).fetchone()
     await db.commit()
@@ -512,8 +526,15 @@ async def start_contribution(
                         "unit_amount": amount_cents,
                         "product_data": {
                             "name": f"Pooled sponsorship: {pool['title']}",
-                            "description": "Held until the goal is met. Refunded in full if it is not.",
+                            "description": "Held until the goal is met. Refunded in full, fee included, if it is not.",
                         },
+                    },
+                    "quantity": 1,
+                }, {
+                    "price_data": {
+                        "currency": "usd",
+                        "unit_amount": fee_cents,
+                        "product_data": {"name": f"Service fee ({fee_pct:g}%)"},
                     },
                     "quantity": 1,
                 }],
@@ -1096,14 +1117,16 @@ async def _close_jobs_pool(db: AsyncSession, pool_id: UUID) -> int:
         rows = (
             await db.execute(
                 text("""
-                    SELECT id, user_id, amount_cents, refunded_cents, stripe_payment_intent_id, livemode
+                    SELECT id, user_id, amount_cents, refunded_cents, stripe_payment_intent_id, livemode,
+                           amount_cents + CASE WHEN fee_on_top THEN platform_fee_cents ELSE 0 END AS charged_cents
                     FROM sponsorship_pool_contributions WHERE pool_id = :p AND status = 'paid'
                 """),
                 {"p": str(pool_id)},
             )
         ).fetchall()
         for r in rows:
-            share = (r.amount_cents * bal["balance_cents"]) // bal["raised_cents"] - r.refunded_cents
+            # The unspent share of what this person paid, including that share of the service fee.
+            share = (r.charged_cents * bal["balance_cents"]) // bal["raised_cents"] - r.refunded_cents
             if share < 1:
                 continue
             try:

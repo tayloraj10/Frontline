@@ -4,6 +4,7 @@ import { checkoutReturnUrl } from "@/lib/billingReturn";
 import { useState } from "react";
 import Button from "@/components/ui/Button";
 import { ChoiceChips, Field, Note, TextArea, TextInput } from "@/components/ui/fields";
+import { maxPaymentMessage, useMaxPaymentCents } from "@/components/billing/ServiceFeeBreakdown";
 
 const PRESETS = ["5", "10", "25", "50", "custom"] as const;
 type Preset = (typeof PRESETS)[number];
@@ -32,11 +33,14 @@ export default function DonateCard({ userId, embedded = false }: { userId: strin
   const [error, setError] = useState<string | null>(null);
 
   const dollars = preset === "custom" ? parseFloat(custom) : parseFloat(preset);
-  const valid = Number.isFinite(dollars) && dollars >= 1 && dollars <= 10000;
+  const maxCents = useMaxPaymentCents();
+  const overMax = Number.isFinite(dollars) && Math.round(dollars * 100) > maxCents;
+  const valid = Number.isFinite(dollars) && dollars >= 5 && !overMax;
+  const amountError = overMax ? maxPaymentMessage(maxCents) : "The minimum donation is $5.";
 
   const donate = async () => {
     if (!valid) {
-      setError("Enter an amount between $1 and $10,000.");
+      setError(amountError);
       return;
     }
     setLoading(true);
@@ -80,11 +84,11 @@ export default function DonateCard({ userId, embedded = false }: { userId: strin
         options={PRESETS.map((p) => ({ value: p, label: p === "custom" ? "Other" : `$${p}` }))}
       />
       {preset === "custom" && (
-        <Field label="Amount (USD)" error={custom && !valid ? "Enter an amount between $1 and $10,000." : null}>
+        <Field label="Amount (USD)" error={custom && !valid ? amountError : null}>
           <TextInput
             type="number"
             inputMode="decimal"
-            min="1"
+            min="5"
             step="1"
             placeholder="15"
             value={custom}

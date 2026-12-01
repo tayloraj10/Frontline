@@ -256,7 +256,7 @@ class JobIn(BaseModel):
     window_end: datetime | None = None
     flexible_days: int | None = None
     price_type: Literal["hourly", "fixed"] = "fixed"
-    price_cents: int = Field(gt=0, le=1_000_000)
+    price_cents: int = Field(gt=0)
     radius_m: int | None = Field(default=None, ge=1)  # bounded by the pin radius game settings
     polygon: list[list[float]] | None = None  # [[lng, lat], ...] drawn area
     photos: list[str] = Field(default_factory=list, max_length=4)  # photos of the site, uploaded first
@@ -373,7 +373,7 @@ async def take_job(job_id: UUID, body: SafetyAck, a: Actor = Depends(actor), db:
 
 
 class PriceFlagIn(BaseModel):
-    suggested_price_cents: int | None = Field(default=None, gt=0, le=1_000_000)
+    suggested_price_cents: int | None = Field(default=None, gt=0)
     note: str | None = Field(default=None, max_length=300)
 
 
@@ -386,7 +386,7 @@ async def flag_price(job_id: UUID, body: PriceFlagIn, a: Actor = Depends(actor),
 
 
 class PriceIn(BaseModel):
-    price_cents: int = Field(gt=0, le=1_000_000)
+    price_cents: int = Field(gt=0)
 
 
 @router.post("/jobs/{job_id}/price", dependencies=[Depends(limit_money)])

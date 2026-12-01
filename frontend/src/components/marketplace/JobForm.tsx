@@ -16,6 +16,8 @@ import { CategoryFacts, CategoryGuideButton } from "./CategoryBits";
 import { jobSize } from "@/lib/jobSizes";
 import { uploadToR2 } from "@/lib/uploadToR2";
 import AgreementAccept from "./AgreementAccept";
+import ServiceFeeInfo from "@/components/billing/ServiceFeeInfo";
+import { maxPaymentMessage, useMaxPaymentCents } from "@/components/billing/ServiceFeeBreakdown";
 import JobLocationPicker, { EMPTY_PLACE, placeProblem, placeToPayload, type JobPlace } from "./JobLocationPicker";
 
 const STEPS = ["What", "Where", "When", "Pay"] as const;
@@ -86,6 +88,8 @@ export default function JobForm({
   );
   const debouncedPrice = useDebouncedValue(price);
   const priceTooLow = debouncedPrice !== "" && Number(debouncedPrice) > 0 && Math.round(Number(debouncedPrice) * 100) < minPriceCents;
+  const maxPriceCents = useMaxPaymentCents();
+  const priceTooHigh = Math.round(Number(debouncedPrice) * 100 || 0) > maxPriceCents;
   const [snowAreas, setSnowAreas] = useState<string[]>([]);
   const [snowSalt, setSnowSalt] = useState(false);
   const [hazards, setHazards] = useState(false);
@@ -126,6 +130,7 @@ export default function JobForm({
     if (where) return setError(where);
     if (!Number.isFinite(dollars) || dollars <= 0) return setError("Enter a price.");
     if (Math.round(dollars * 100) < minPriceCents) return setError(`The minimum price is ${usd(minPriceCents)}.`);
+    if (Math.round(dollars * 100) > maxPriceCents) return setError(maxPaymentMessage(maxPriceCents));
     if (poolId && poolBalanceCents !== undefined && Math.round(dollars * 100) > poolBalanceCents) {
       return setError(`Only ${usd(poolBalanceCents)} is left in the pool.`);
     }
@@ -434,10 +439,15 @@ export default function JobForm({
       {step === 3 && (
         <div className="space-y-5">
       <Field label="Price ($)" hint={`What the cleaner receives. Minimum ${usd(minPriceCents)}.`}>
-        <TextInput className={priceTooLow ? "!text-amber-400" : undefined} inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="60" />
+        <TextInput className={priceTooLow || priceTooHigh ? "!text-amber-400" : undefined} inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="60" />
         {priceTooLow && (
           <p role="alert" className="mt-1.5 text-xs font-medium text-amber-400">
             Under the {usd(minPriceCents)} minimum. Raise the price to post this job.
+          </p>
+        )}
+        {priceTooHigh && (
+          <p role="alert" className="mt-1.5 text-xs font-medium text-amber-400">
+            {maxPaymentMessage(maxPriceCents)} Lower the price to post this job.
           </p>
         )}
       </Field>
@@ -473,6 +483,7 @@ export default function JobForm({
             </span>
           </div>
           <p className="pt-1 text-xs text-zinc-500">Your card is charged only when a cleaner takes the job.</p>
+          <ServiceFeeInfo />
         </Card>
       )}
 

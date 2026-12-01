@@ -6,8 +6,14 @@ import { useState } from "react";
 import Button from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { ChoiceChips, Field, Note, TextArea, TextInput } from "@/components/ui/fields";
+import ServiceFeeBreakdown, {
+  maxPaymentMessage,
+  useMaxPaymentCents,
+  useMinPaymentCents,
+  useServiceFee,
+} from "@/components/billing/ServiceFeeBreakdown";
 
-const PRESETS = ["10", "25", "50", "100", "custom"] as const;
+const PRESETS = ["15", "25", "50", "100", "custom"] as const;
 type Preset = (typeof PRESETS)[number];
 
 function extractErrorMessage(err: unknown, fallback: string): string {
@@ -46,12 +52,17 @@ export default function GroupSponsorCard({
   const [error, setError] = useState<string | null>(null);
 
   const dollars = preset === "custom" ? parseFloat(custom) : parseFloat(preset);
-  const valid = Number.isFinite(dollars) && dollars >= 5 && dollars <= 10000;
+  const feePercent = useServiceFee();
+  const minDollars = useMinPaymentCents() / 100;
+  const maxCents = useMaxPaymentCents();
+  const overMax = Number.isFinite(dollars) && Math.round(dollars * 100) > maxCents;
+  const valid = Number.isFinite(dollars) && dollars >= minDollars && !overMax;
+  const rangeError = overMax ? maxPaymentMessage(maxCents) : `The minimum is $${minDollars}.`;
 
   const support = async () => {
     if (!userId) return;
     if (!valid) {
-      setError("Enter an amount between $5 and $10,000.");
+      setError(rangeError);
       return;
     }
     setLoading(true);
@@ -106,11 +117,11 @@ export default function GroupSponsorCard({
             options={PRESETS.map((p) => ({ value: p, label: p === "custom" ? "Other" : `$${p}` }))}
           />
           {preset === "custom" && (
-            <Field label="Amount (USD)" error={custom && !valid ? "Enter an amount between $5 and $10,000." : null}>
+            <Field label="Amount (USD)" error={custom && !valid ? rangeError : null}>
               <TextInput
                 type="number"
                 inputMode="decimal"
-                min="5"
+                min={minDollars}
                 step="1"
                 placeholder="40"
                 value={custom}
@@ -121,11 +132,15 @@ export default function GroupSponsorCard({
           <Field label="Message" optional hint="Shown to the group's admins with your gift.">
             <TextArea rows={2} maxLength={280} value={message} onChange={(e) => setMessage(e.target.value)} />
           </Field>
+          {valid && (
+            <ServiceFeeBreakdown amountCents={Math.round(dollars * 100)} feePercent={feePercent} label={`Goes to ${groupName}`} />
+          )}
           <Button className="w-full sm:w-auto" loading={loading} onClick={support}>
             {valid ? `Support with $${dollars % 1 === 0 ? dollars : dollars.toFixed(2)}` : "Support this group"}
           </Button>
           <p className="text-xs text-zinc-500">
-            The full amount is earmarked for {groupName}. Frontline reviews each gift and pays it out to the group by hand.
+            The service fee is added on top, so the full amount is earmarked for {groupName}. Frontline reviews each gift and
+            pays it out to the group by hand.
           </p>
         </>
       )}
