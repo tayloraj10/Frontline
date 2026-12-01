@@ -200,11 +200,12 @@ async def my_status(db: AsyncSession, user_id: UUID) -> dict:
     profile = (
         await db.execute(text("SELECT * FROM cleaner_profiles WHERE user_id = :u"), {"u": user_id})
     ).mappings().first()
-    if profile:  # show the active Stripe mode's Connect state under the usual names
+    if profile:  # payout state comes from the person's shared Connect account (payout_accounts)
         profile = dict(profile)
-        for column in ("stripe_connect_account_id", "payouts_enabled"):
-            profile[column] = profile.pop(f"{column}_live") if stripe_mode.is_live() else profile.pop(column)
+        for column in ("stripe_connect_account_id", "payouts_enabled"):  # old per-cleaner copies, unused
+            profile.pop(column, None)
             profile.pop(f"{column}_live", None)
+        profile["stripe_connect_account_id"], profile["payouts_enabled"] = await connect.account_for(db, user_id)
     limit = int(await _setting(db, "marketplace_strike_limit", 3))
     days = int(await _setting(db, "marketplace_strike_window_days", 90))
     rows = (
@@ -994,7 +995,7 @@ async def _require_cleaner_ready(db: AsyncSession, user_id: UUID) -> None:
     ok = (
         await db.execute(
             text(
-                f"""SELECT c.status, c.{stripe_mode.col("payouts_enabled")} AS payouts_enabled, p.avatar_url
+                """SELECT c.status, p.avatar_url
                    FROM cleaner_profiles c JOIN profiles p ON p.id = c.user_id WHERE c.user_id = :u"""
             ),
             {"u": user_id},
@@ -1010,7 +1011,7 @@ async def _require_cleaner_ready(db: AsyncSession, user_id: UUID) -> None:
         raise MarketplaceError("Your cleaner profile is paused. Ask support to turn it back on before taking jobs.", 403)
     if ok.status != "active":
         raise MarketplaceError("Your cleaner profile is not active yet.", 403)
-    if connect.is_configured() and not ok.payouts_enabled:
+    if connect.is_configured() and not (await connect.account_for(db, user_id))[1]:
         raise MarketplaceError("Set up payouts before taking jobs, so we can pay you.", 403)
 
 

@@ -12,8 +12,9 @@ from app.main import app
 AUDITED_PREFIXES = ("/api/marketplace", "/api/payments", "/api/sponsorships")
 AUTH_DEPS = {require_user, require_admin, require_service}
 SIGNATURE_VERIFIED = {"/api/payments/webhooks/stripe"}
-# Static job-category catalog (labels, icons, colors): no user data, so no auth at all.
-PUBLIC_STATIC = {"/api/marketplace/categories"}
+# Static job-category catalog (labels, icons, colors) and the Stripe test/live flag for the test-mode banner:
+# no user data, so no auth at all.
+PUBLIC_STATIC = {"/api/marketplace/categories", "/api/payments/mode"}
 # Read-only browse routes a logged-out visitor may call. They must use optional_user (never skip auth
 # silently); the frontend proxies also only forward them when the payments gate is on.
 PUBLIC_READS = {

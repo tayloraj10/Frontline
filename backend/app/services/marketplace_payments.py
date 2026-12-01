@@ -170,14 +170,8 @@ async def pay_out(db: AsyncSession, job: dict) -> str | None:
         return None
     if job.get("stripe_transfer_id"):
         return job["stripe_transfer_id"]
-    account_column = stripe_mode.col("stripe_connect_account_id", mode)
-    row = (
-        await db.execute(
-            text(f"SELECT {account_column} AS stripe_connect_account_id FROM cleaner_profiles WHERE user_id = :u"),
-            {"u": job["cleaner_id"]},
-        )
-    ).first()
-    if not row or not row.stripe_connect_account_id:
+    account_id, _ = await connect.account_for(db, job["cleaner_id"], mode)
+    if not account_id:
         raise PaymentError("The cleaner has not set up payouts yet.")
     payout = job["price_cents"] if job.get("fee_on_top") else job["price_cents"] - (job["platform_fee_cents"] or 0)
     try:
@@ -185,7 +179,7 @@ async def pay_out(db: AsyncSession, job: dict) -> str | None:
         params = {
             "amount": payout,
             "currency": "usd",
-            "destination": row.stripe_connect_account_id,
+            "destination": account_id,
             "transfer_group": f"job_{job['id']}",
             "metadata": {"job_id": str(job["id"])},
         }

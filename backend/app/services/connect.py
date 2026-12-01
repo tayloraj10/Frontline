@@ -1,8 +1,9 @@
-"""Stripe Connect Express plumbing for cleaner payouts (Hire marketplace).
+"""Stripe Connect Express plumbing for payouts: Hire cleaners, Earn recipients and groups.
 
-Cleaners onboard through a Stripe-hosted flow, so identity checks and bank details never touch
-our app. cleaner_profiles.stripe_connect_account_id is the link; payouts_enabled mirrors whether
-Stripe says the account can receive transfers.
+People onboard through a Stripe-hosted flow, so identity checks and bank details never touch our app.
+Each person has one Connect account per Stripe mode in payout_accounts, used for both Hire and Earn
+money; groups have their own in group_payout_accounts. payouts_enabled mirrors whether Stripe says the
+account can receive transfers.
 """
 
 import logging
@@ -49,66 +50,21 @@ def _account_ready(account) -> bool:
     return bool(account.get("payouts_enabled") and account.get("details_submitted"))
 
 
-async def _profile(db: AsyncSession, user_id: UUID):
-    row = (
-        await db.execute(
-            text(
-                f"SELECT {_acct()} AS stripe_connect_account_id, {_ready()} AS payouts_enabled"
-                " FROM cleaner_profiles WHERE user_id = :u"
-            ),
-            {"u": user_id},
-        )
-    ).first()
-    if row is None:
+async def _require_cleaner_profile(db: AsyncSession, user_id: UUID) -> None:
+    exists = (await db.execute(text("SELECT 1 FROM cleaner_profiles WHERE user_id = :u"), {"u": user_id})).first()
+    if exists is None:
         raise ConnectError("Create your cleaner profile first.", 409)
-    return row
 
 
 async def create_onboarding_link(db: AsyncSession, user_id: UUID, email: str | None, from_app: bool = False) -> dict:
-    """Creates the Express account the first time, then returns a fresh hosted onboarding link
-    (links are single-use, so a new one is made on every call)."""
-    profile = await _profile(db, user_id)
-    client = _client()
-    account_id = profile.stripe_connect_account_id
-    if not account_id:
-        account = client.accounts.create(
-            params={
-                "type": "express",
-                "country": "US",
-                "email": email or None,
-                "capabilities": {"transfers": {"requested": True}},
-                "metadata": {"user_id": str(user_id)},
-            }
-        )
-        account_id = account.id
-        await db.execute(
-            text(f"UPDATE cleaner_profiles SET {_acct()} = :a WHERE user_id = :u"),
-            {"a": account_id, "u": user_id},
-        )
-        await db.commit()
-    base = settings.frontend_url.rstrip("/")
-    link = client.account_links.create(
-        params={
-            "account": account_id,
-            "type": "account_onboarding",
-            "refresh_url": stripe_return_url(base, "/earn/profile", "payouts=refresh", from_app),
-            "return_url": stripe_return_url(base, "/earn/profile", "payouts=return", from_app),
-        }
-    )
-    return {"url": link.url}
+    """Cleaner payout setup. Same account as Earn, it just returns to the cleaner profile."""
+    await _require_cleaner_profile(db, user_id)
+    return await create_payout_onboarding_link(db, user_id, email, "/earn/profile", from_app)
 
 
 async def refresh_status(db: AsyncSession, user_id: UUID) -> dict:
-    """Asks Stripe for the current state of this cleaner's account and caches payouts_enabled."""
-    profile = await _profile(db, user_id)
-    if not profile.stripe_connect_account_id:
-        return {"payouts_enabled": False, "has_account": False}
-    account = _client().accounts.retrieve(profile.stripe_connect_account_id).to_dict()
-    ready = _account_ready(account)
-    if ready != bool(profile.payouts_enabled):
-        await db.execute(text(f"UPDATE cleaner_profiles SET {_ready()} = :r WHERE user_id = :u"), {"r": ready, "u": user_id})
-        await db.commit()
-    return {"payouts_enabled": ready, "has_account": True}
+    await _require_cleaner_profile(db, user_id)
+    return await refresh_payout_status(db, user_id)
 
 
 async def sync_account_from_webhook(db: AsyncSession, account: dict, mode: stripe_mode.Mode | None = None) -> None:
@@ -116,7 +72,6 @@ async def sync_account_from_webhook(db: AsyncSession, account: dict, mode: strip
     mode = mode or stripe_mode.current_mode()
     acct, ready = _acct(mode), _ready(mode)
     args = {"r": _account_ready(account), "a": account.get("id")}
-    await db.execute(text(f"UPDATE cleaner_profiles SET {ready} = :r WHERE {acct} = :a"), args)
     await db.execute(text(f"UPDATE payout_accounts SET {ready} = :r WHERE {acct} = :a"), args)
     group = (
         await db.execute(
@@ -132,22 +87,20 @@ async def sync_account_from_webhook(db: AsyncSession, account: dict, mode: strip
 
 
 # ---------------------------------------------------------------------------
-# Earn recipients: any user can hold a Connect account. A cleaner's existing account is reused so one
-# person never ends up with two.
+# Personal accounts: one per person and mode, shared by Hire and Earn so nobody onboards twice.
 # ---------------------------------------------------------------------------
 
 
 async def account_for(db: AsyncSession, user_id: UUID, mode: stripe_mode.Mode | None = None):
-    """(account_id, payouts_enabled) for this user from either table, or (None, False)."""
-    for table in ("cleaner_profiles", "payout_accounts"):
-        row = (
-            await db.execute(
-                text(f"SELECT {_acct(mode)} AS a, {_ready(mode)} AS r FROM {table} WHERE user_id = :u"),
-                {"u": user_id},
-            )
-        ).first()
-        if row and row.a:
-            return row.a, bool(row.r)
+    """(account_id, payouts_enabled) for this user, or (None, False)."""
+    row = (
+        await db.execute(
+            text(f"SELECT {_acct(mode)} AS a, {_ready(mode)} AS r FROM payout_accounts WHERE user_id = :u"),
+            {"u": user_id},
+        )
+    ).first()
+    if row and row.a:
+        return row.a, bool(row.r)
     return None, False
 
 
@@ -194,9 +147,9 @@ async def refresh_payout_status(db: AsyncSession, user_id: UUID) -> dict:
         return {"payouts_enabled": False, "has_account": False}
     ready = _account_ready(_client().accounts.retrieve(account_id).to_dict())
     if ready != was_ready:
-        args = {"r": ready, "a": account_id}
-        await db.execute(text(f"UPDATE cleaner_profiles SET {_ready()} = :r WHERE {_acct()} = :a"), args)
-        await db.execute(text(f"UPDATE payout_accounts SET {_ready()} = :r WHERE {_acct()} = :a"), args)
+        await db.execute(
+            text(f"UPDATE payout_accounts SET {_ready()} = :r WHERE {_acct()} = :a"), {"r": ready, "a": account_id}
+        )
         await db.commit()
     return {"payouts_enabled": ready, "has_account": True}
 
