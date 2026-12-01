@@ -89,6 +89,7 @@ async def create_sponsorship_checkout_session(
     group_name = None
     if target_type == "group":
         group_name = await _assert_group_accepts_sponsors(db, target_group_id)
+        group_account, _ = await connect_service.group_account_for(db, target_group_id)
 
     target_name = (
         site_label or "Sponsored site"
@@ -191,7 +192,16 @@ async def create_sponsorship_checkout_session(
             "success_url": success_url,
             "cancel_url": cancel_url,
             "metadata": {"sponsorship_id": str(sponsorship_id)},
-            "payment_intent_data": {"metadata": {"sponsorship_id": str(sponsorship_id)}},
+            "payment_intent_data": {
+                "metadata": {"sponsorship_id": str(sponsorship_id)},
+                # Direct group support pays the group's own Stripe account as part of the charge.
+                # The group gets exactly the amount; Frontline keeps only the service fee.
+                **(
+                    {"transfer_data": {"destination": group_account, "amount": amount_cents}}
+                    if model == "group_support" and group_account
+                    else {}
+                ),
+            },
         }
     )
     if not session.url:
@@ -295,9 +305,10 @@ async def mark_funded_from_checkout_session(db: AsyncSession, session: dict) -> 
         await db.execute(
             text("""
             UPDATE sponsorships
-            SET status = 'funded',
+            SET status = CASE WHEN model = 'group_support' THEN 'released' ELSE 'funded' END,
                 funded_at = now(),
-                remaining_cents = amount_cents,
+                released_at = CASE WHEN model = 'group_support' THEN now() END,
+                remaining_cents = CASE WHEN model = 'group_support' THEN 0 ELSE amount_cents END,
                 stripe_payment_intent_id = :payment_intent_id,
                 stripe_customer_id = :customer_id
             WHERE id = :id AND status = 'pending_funding'
@@ -311,17 +322,8 @@ async def mark_funded_from_checkout_session(db: AsyncSession, session: dict) -> 
         )
     ).fetchone()
 
-    # Direct group support has no claim or event to wait for: the whole amount is owed to
-    # the group, so queue one allocation. It still goes through admin review and the manual
-    # payout flag like every other allocation.
-    if funded is not None and funded.model == "group_support" and funded.target_group_id:
-        await db.execute(
-            text("""
-                INSERT INTO sponsorship_allocations (sponsorship_id, group_id, amount_cents, is_direct)
-                VALUES (:sid, :gid, :amount, true)
-            """),
-            {"sid": sponsorship_id, "gid": str(funded.target_group_id), "amount": funded.amount_cents},
-        )
+    # Direct group support needs nothing further: the charge already paid the group's Stripe account
+    # (transfer_data), so it is recorded as released and there is no review or payout step.
     await db.commit()
     if funded is not None and funded.sponsor_user_id:
         from app.services.marketplace import _notify_safe

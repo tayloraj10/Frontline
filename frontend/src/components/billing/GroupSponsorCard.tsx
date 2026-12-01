@@ -29,8 +29,8 @@ function extractErrorMessage(err: unknown, fallback: string): string {
 
 /**
  * Public "Support this group" card, shown on the page of a Plus group that opted in to
- * direct sponsors. Checkout creates a group_support sponsorship; once paid, the full
- * amount is queued as an allocation to the group for admin review and manual payout.
+ * direct sponsors. Checkout creates a group_support sponsorship; the payment goes straight
+ * to the group's Stripe account, with no review step. Admins can see it in the Sponsorships list.
  */
 export default function GroupSponsorCard({
   groupId,
@@ -129,7 +129,7 @@ export default function GroupSponsorCard({
               />
             </Field>
           )}
-          <Field label="Message" optional hint="Shown to the group's admins with your gift.">
+          <Field label="Message" optional hint="Shown to the group's admins and Frontline with your gift.">
             <TextArea rows={2} maxLength={280} value={message} onChange={(e) => setMessage(e.target.value)} />
           </Field>
           {valid && (
@@ -139,8 +139,8 @@ export default function GroupSponsorCard({
             {valid ? `Support with $${dollars % 1 === 0 ? dollars : dollars.toFixed(2)}` : "Support this group"}
           </Button>
           <p className="text-xs text-zinc-500">
-            The service fee is added on top, so the full amount is earmarked for {groupName}. Frontline reviews each gift and
-            pays it out to the group by hand.
+            The service fee is added on top, so the full amount goes to {groupName}. Your payment goes straight to the
+            group&apos;s account and is final.
           </p>
         </>
       )}
