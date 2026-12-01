@@ -3,7 +3,7 @@ from typing import Literal
 from uuid import UUID
 
 import stripe
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -248,6 +248,68 @@ async def map_features(
     db: AsyncSession = Depends(get_db),
 ):
     return await sponsored_cleanups.list_map_features(db, user.id if user else None)
+
+
+@router.get("/map-activity")
+async def map_activity(
+    west: float = Query(ge=-180, le=180),
+    south: float = Query(ge=-90, le=90),
+    east: float = Query(ge=-180, le=180),
+    north: float = Query(ge=-90, le=90),
+    db: AsyncSession = Depends(get_db),
+):
+    """Open trash reports, logged cleanups and recent or upcoming cleanup events inside a map viewport, for the
+    activity layers on the Earn and Fund maps. Same point kinds as the business radius map, across every campaign."""
+    box = {"w": west, "s": south, "e": east, "n": north}
+    in_box = "ST_Intersects(location::geometry, ST_MakeEnvelope(:w, :s, :e, :n, 4326))"
+    reports = await db.execute(
+        text(f"""
+            SELECT id, ST_Y(location::geometry) AS lat, ST_X(location::geometry) AS lng, reported_at AS at
+            FROM problem_reports
+            WHERE location IS NOT NULL AND status IN ('open', 'verified') AND {in_box}
+            ORDER BY reported_at DESC NULLS LAST
+            LIMIT 1000
+        """),
+        box,
+    )
+    cleanups = await db.execute(
+        text(f"""
+            SELECT id, ST_Y(location::geometry) AS lat, ST_X(location::geometry) AS lng, submitted_at AS at,
+                   cleanup_event_id IS NOT NULL AS at_event
+            FROM contributions
+            WHERE location IS NOT NULL AND review_status IS DISTINCT FROM 'flagged' AND {in_box}
+            ORDER BY submitted_at DESC NULLS LAST
+            LIMIT 1500
+        """),
+        box,
+    )
+    events = await db.execute(
+        text(f"""
+            SELECT id, ST_Y(location::geometry) AS lat, ST_X(location::geometry) AS lng, scheduled_start AS at,
+                   title, COALESCE(scheduled_end, scheduled_start) < NOW() AS ended
+            FROM cleanups
+            WHERE location IS NOT NULL AND status != 'cancelled'
+              AND COALESCE(scheduled_end, scheduled_start, created_at) >= NOW() - INTERVAL '30 days'
+              AND {in_box}
+            ORDER BY scheduled_start NULLS LAST
+            LIMIT 300
+        """),
+        box,
+    )
+
+    def at(r):
+        return r.at.isoformat() if r.at else None
+
+    return {
+        "trash_reports": [{"id": str(r.id), "lat": r.lat, "lng": r.lng, "at": at(r)} for r in reports],
+        "cleanups": [
+            {"id": str(r.id), "lat": r.lat, "lng": r.lng, "at": at(r), "at_event": r.at_event} for r in cleanups
+        ],
+        "events": [
+            {"id": str(r.id), "lat": r.lat, "lng": r.lng, "at": at(r), "title": r.title, "ended": bool(r.ended)}
+            for r in events
+        ],
+    }
 
 
 @router.get("/group-areas")
