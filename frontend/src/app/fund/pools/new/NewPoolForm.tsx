@@ -8,6 +8,7 @@ import SitePlacePicker, { EMPTY_SITE, sitePlaceProblem, type SitePlace } from "@
 import AreaBuilder, { EMPTY_AREA, areaProblem, areaToPayload, type AreaDraft } from "@/app/earn/AreaBuilder";
 import { useLimits } from "@/lib/useLimits";
 import { scrollToTop } from "@/lib/scrollToTop";
+import { maxPaymentMessage, useMaxPaymentCents } from "@/components/billing/ServiceFeeBreakdown";
 import PayoutOptions, { choiceProblem, choiceToPayload, suggestChoice, type PlanChoice } from "../PayoutOptions";
 
 const STEPS = ["Basics", "Where", "Money"] as const;
@@ -37,7 +38,17 @@ export default function NewPoolForm({ minCents = 1500 }: { minCents?: number }) 
     scrollToTop(rootRef.current);
   }, [step]);
 
+  const maxCents = useMaxPaymentCents();
   const goalCents = Math.round(parseFloat(goal || "0") * 100);
+  // Only speak up once something is typed: the minimum while it is too low, the maximum only when it is too high.
+  const goalError =
+    goal === ""
+      ? null
+      : goalCents < minCents
+        ? `The goal must be at least $${(minCents / 100).toLocaleString()}.`
+        : goalCents > maxCents
+          ? maxPaymentMessage(maxCents)
+          : null;
 
   const changeGoal = (v: string) => {
     setGoal(v);
@@ -68,7 +79,8 @@ export default function NewPoolForm({ minCents = 1500 }: { minCents?: number }) 
     if (title.trim().length < 3) return setError("Give the pool a title.");
     const place = placeProblem();
     if (place) return setError(place);
-    if (goalCents < minCents) return setError(`The goal must be at least $${(minCents / 100).toLocaleString()}.`);
+    if (goal === "") return setError("Enter a goal.");
+    if (goalError) return setError(goalError);
     const planProblem = choiceProblem(choice, goalCents);
     if (planProblem) return setError(planProblem);
     setLoading(true);
@@ -145,13 +157,13 @@ export default function NewPoolForm({ minCents = 1500 }: { minCents?: number }) 
       )}
       {step === 2 && (
         <div className="space-y-5">
-          <Field label="Overall goal in dollars" hint="The pool goes live when it reaches this amount.">
+          <Field label="Overall goal in dollars" hint="The pool goes live when it reaches this amount." error={goalError}>
             <TextInput inputMode="decimal" value={goal} onChange={(e) => changeGoal(e.target.value.replace(/[^0-9.]/g, ""))} />
           </Field>
           <Field label="Once the goal is reached, the money will..." hint="Pick one. You can adjust the details.">
             <PayoutOptions model={model} goalCents={goalCents} value={choice} onChange={setChoice} />
           </Field>
-          <Field label="Raise it within" hint="If the goal is not met, you choose whether to go ahead with what was raised, extend it, or refund everyone.">
+          <Field label="Raise the money within" hint="If the goal is not met, you choose whether to go ahead with what was raised, extend it, or refund everyone.">
             <ChoiceChips
               value={days}
               onChange={setDays}

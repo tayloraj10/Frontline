@@ -81,6 +81,7 @@ const SECTIONS: Section[] = [
           <li>A sponsor picks a site or area, sets the total and a payout rule, and pays by Checkout. The row starts as pending_funding and flips to funded when the webhook arrives.</li>
           <li>Payout rules: one payout (first approved cleaner takes it all), fixed amount per cleanup, per bag, or per attendee (areas only). The last payout gets any remainder.</li>
           <li>A funded pool closes when it runs out. Plus members get early access before it opens to everyone.</li>
+          <li>Service fee: the same percent as Hire jobs (marketplace_platform_fee_percent, default 5.5) is added <B>on top</B> of site, area and group sponsorships, Add money top-ups and pool contributions, as a separate Checkout line. The whole amount goes to cleanups; payouts never touch the fee. Gifts to Frontline&apos;s general fund have no fee. Stored per row in platform_fee_cents with fee_on_top. Pool refunds give the fee back (full refunds in full, partial close refunds pro rata).</li>
         </UL>
         <H>Earning</H>
         <UL>

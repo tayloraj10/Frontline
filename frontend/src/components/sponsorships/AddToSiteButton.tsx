@@ -4,6 +4,13 @@ import { useEffect, useRef, useState } from "react";
 import { Plus } from "lucide-react";
 import Button from "@/components/ui/Button";
 import { Note, TextInput } from "@/components/ui/fields";
+import ServiceFeeBreakdown, {
+  maxPaymentMessage,
+  serviceFeeCents,
+  useMaxPaymentCents,
+  useServiceFee,
+} from "@/components/billing/ServiceFeeBreakdown";
+import { usd } from "@/lib/sponsorshipPools";
 
 /**
  * "Add money to this site" for a funded site or area whose sponsor left it open to
@@ -16,6 +23,9 @@ export default function AddToSiteButton({ id, label, autoOpen = false, successPa
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const boxRef = useRef<HTMLDivElement>(null);
+  const feePercent = useServiceFee();
+  const maxCents = useMaxPaymentCents();
+  const amountCents = Math.max(0, Math.round(parseFloat(dollars) * 100) || 0);
   useEffect(() => {
     if (autoOpen) {
       setOpen(true);
@@ -27,6 +37,10 @@ export default function AddToSiteButton({ id, label, autoOpen = false, successPa
     const cents = Math.round(parseFloat(dollars) * 100);
     if (!cents || cents < 500) {
       setError("The minimum is $5.");
+      return;
+    }
+    if (cents > maxCents) {
+      setError(maxPaymentMessage(maxCents));
       return;
     }
     setBusy(true);
@@ -72,10 +86,17 @@ export default function AddToSiteButton({ id, label, autoOpen = false, successPa
         value={dollars}
         onChange={(e) => setDollars(e.target.value)}
       />
+      <ServiceFeeBreakdown
+        amountCents={amountCents}
+        feePercent={feePercent}
+        label="Goes into the pot"
+        note="The service fee is added on top, so the whole amount goes to cleanups."
+      />
       {error && <Note tone="warn">{error}</Note>}
       <div className="flex gap-2">
         <Button className="flex-1" loading={busy} onClick={go}>
-          Add ${dollars || "0"}
+          Add {usd(amountCents)}
+          {amountCents > 0 && ` (pay ${usd(amountCents + serviceFeeCents(amountCents, feePercent))})`}
         </Button>
         <Button variant="ghost" onClick={() => setOpen(false)}>
           Cancel

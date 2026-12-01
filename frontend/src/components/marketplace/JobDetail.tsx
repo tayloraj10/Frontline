@@ -17,6 +17,7 @@ import RetakeNotice, { isFrozen } from "./RetakeNotice";
 import { backOutIsStrike } from "@/lib/marketplace";
 import CleanerFlow, { type FlowPhoto } from "./CleanerFlow";
 import PhotoGallery from "./PhotoGallery";
+import ServiceFeeInfo from "@/components/billing/ServiceFeeInfo";
 import { uploadToR2 } from "@/lib/uploadToR2";
 import { scrollToTop } from "@/lib/scrollToTop";
 import JobRouteCard from "./JobRouteCard";
@@ -177,6 +178,7 @@ export default function JobDetail({
             />
           )}
         </dl>
+        {role === "customer" && job.total_cents != null && job.total_cents !== job.price_cents && <ServiceFeeInfo className="mt-2" />}
         {(participant || job.status === "open") && !["cancelled", "declined", "expired"].includes(job.status) && (
           <JobSiteCard job={job} navigate={participant} />
         )}

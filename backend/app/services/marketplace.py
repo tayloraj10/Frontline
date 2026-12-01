@@ -23,7 +23,7 @@ from app.services import connect
 from app.services import marketplace_chat_filter as chat_filter
 from app.services import marketplace_payments as mp
 from app.services import stripe_mode
-from app.services.game_settings import min_payment_cents, retake_wait_hours, size_limits
+from app.services.game_settings import max_payment_cents, max_payment_message, min_payment_cents, retake_wait_hours, size_limits
 
 logger = logging.getLogger(__name__)
 
@@ -139,6 +139,7 @@ async def pricing(db: AsyncSession) -> dict:
     return {
         "fee_percent": await _setting(db, "marketplace_platform_fee_percent", 5.5),
         "min_price_cents": await min_payment_cents(db),
+        "max_price_cents": await max_payment_cents(db),
     }
 
 
@@ -495,6 +496,9 @@ async def create_job(
     min_cents = await min_payment_cents(db)
     if price_cents < min_cents:
         raise MarketplaceError(f"The minimum job price is ${min_cents / 100:,.0f}.")
+    max_cents = await max_payment_cents(db)
+    if price_cents > max_cents:
+        raise MarketplaceError(max_payment_message(max_cents, "job price"))
     price_type = "fixed"  # hourly is switched off for launch; the column and enum stay for later
     fee_pct = await _setting(db, "marketplace_platform_fee_percent", 5.5)
     fee_cents = 0 if pool_id else int(round(price_cents * fee_pct / 100))  # a pool pays the cleaner the full price
@@ -1179,6 +1183,10 @@ async def flag_price(db: AsyncSession, job_id: UUID, cleaner_id: UUID, suggested
     if await _blocked(db, cleaner_id, job["customer_id"]):
         raise MarketplaceError("Job not found.", 404)
     await _require_cleaner_ready(db, cleaner_id)
+    if suggested_cents is not None:
+        max_cents = await max_payment_cents(db)
+        if suggested_cents > max_cents:
+            raise MarketplaceError(max_payment_message(max_cents, "job price"))
     await db.execute(
         text(
             """INSERT INTO marketplace_price_flags (job_id, cleaner_id, suggested_price_cents, note)
@@ -1211,6 +1219,9 @@ async def update_price(db: AsyncSession, job_id: UUID, customer_id: UUID, price_
     min_cents = await min_payment_cents(db)
     if price_cents < min_cents:
         raise MarketplaceError(f"The minimum job price is ${min_cents / 100:,.0f}.")
+    max_cents = await max_payment_cents(db)
+    if price_cents > max_cents:
+        raise MarketplaceError(max_payment_message(max_cents, "job price"))
     fee_pct = await _setting(db, "marketplace_platform_fee_percent", 5.5)
     await db.execute(
         text("UPDATE marketplace_jobs SET price_cents = :p, platform_fee_cents = :f WHERE id = :j"),

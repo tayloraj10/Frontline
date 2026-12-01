@@ -13,6 +13,7 @@ from app.core.auth import CurrentUser, optional_user, require_admin, require_use
 from app.db.database import get_db
 from app.services import connect, earn_payouts, earning_limits, sponsored_cleanups
 from app.services import sponsorships as sponsorships_service
+from app.services.game_settings import MIN_SMALL_PAYMENT_CENTS, max_payment_cents, min_payment_cents, platform_fee_percent
 
 router = APIRouter(prefix="/sponsorships", tags=["sponsorships"])
 
@@ -160,7 +161,7 @@ async def create_checkout_session(
             open_to_additions=payload.open_to_additions,
             starts_at=payload.starts_at,
         )
-    except sponsorships_service.MinimumAmountError as e:
+    except sponsorships_service.AmountLimitError as e:
         raise HTTPException(400, str(e)) from e
     except ValueError as e:
         raise HTTPException(404, str(e)) from e
@@ -248,6 +249,20 @@ async def map_features(
     db: AsyncSession = Depends(get_db),
 ):
     return await sponsored_cleanups.list_map_features(db, user.id if user else None)
+
+
+@router.get("/fee")
+async def service_fee(db: AsyncSession = Depends(get_db)):
+    """Service fee percent added on top of a sponsorship, an Add money top-up or a pool contribution (same as Hire),
+    plus the payment floors: min_cents for a place or group sponsorship, small_min_cents for a donation, top-up or
+    pool contribution, and max_cents, the ceiling on any single payment. Public so the group page's Support card
+    can check amounts before sign-in."""
+    return {
+        "fee_percent": await platform_fee_percent(db),
+        "min_cents": await min_payment_cents(db),
+        "small_min_cents": MIN_SMALL_PAYMENT_CENTS,
+        "max_cents": await max_payment_cents(db),
+    }
 
 
 @router.get("/map-activity")

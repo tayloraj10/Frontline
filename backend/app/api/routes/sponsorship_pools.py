@@ -59,7 +59,7 @@ class PoolJobRequest(BaseModel):
     window_end: datetime | None = None
     flexible_days: int | None = None
     price_type: Literal["hourly", "fixed"] = "fixed"
-    price_cents: int = Field(gt=0, le=1_000_000)
+    price_cents: int = Field(gt=0)
     radius_m: int | None = Field(default=None, ge=1)
     polygon: list[list[float]] | None = None
     photos: list[str] = Field(default_factory=list, max_length=4)

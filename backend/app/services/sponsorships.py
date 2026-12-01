@@ -22,7 +22,15 @@ from app.core.config import settings
 from app.services import stripe_mode
 from app.services import connect as connect_service
 from app.services import payments as payments_service
-from app.services.game_settings import min_payment_cents, min_payment_message
+from app.services.game_settings import (
+    MIN_SMALL_PAYMENT_CENTS,
+    max_payment_cents,
+    max_payment_message,
+    min_payment_cents,
+    min_payment_message,
+    platform_fee_cents,
+    platform_fee_percent,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -35,8 +43,8 @@ def _client() -> stripe.StripeClient:
     return stripe_mode.client()
 
 
-class MinimumAmountError(ValueError):
-    """Amount is under the global minimum payment."""
+class AmountLimitError(ValueError):
+    """Amount is under the minimum or over the maximum payment."""
 
 
 async def create_sponsorship_checkout_session(
@@ -66,9 +74,17 @@ async def create_sponsorship_checkout_session(
     open_to_additions: bool = True,
     starts_at=None,
 ) -> str:
-    min_cents = await min_payment_cents(db)
-    if amount_cents < min_cents:
-        raise MinimumAmountError(min_payment_message(min_cents, "sponsorship"))
+    # A general fund donation has the small $5 floor; every place or group sponsorship uses min_payment_cents.
+    if model == "general":
+        if amount_cents < MIN_SMALL_PAYMENT_CENTS:
+            raise AmountLimitError(min_payment_message(MIN_SMALL_PAYMENT_CENTS, "donation"))
+    else:
+        min_cents = await min_payment_cents(db)
+        if amount_cents < min_cents:
+            raise AmountLimitError(min_payment_message(min_cents, "sponsorship"))
+    max_cents = await max_payment_cents(db)
+    if amount_cents > max_cents:
+        raise AmountLimitError(max_payment_message(max_cents, "donation" if model == "general" else "sponsorship"))
 
     group_name = None
     if target_type == "group":
@@ -84,6 +100,11 @@ async def create_sponsorship_checkout_session(
         else await _target_display_name(db, target_type, target_cleanup_id, target_geo_unit_id)
     )
 
+    # Service fee on top, like Hire jobs: the whole amount goes to cleanups. A gift to Frontline's general fund
+    # (model "general") has no fee.
+    fee_pct = await platform_fee_percent(db)
+    fee_cents = 0 if model == "general" else platform_fee_cents(amount_cents, fee_pct)
+
     row = (
         await db.execute(
             text("""
@@ -93,7 +114,8 @@ async def create_sponsorship_checkout_session(
                      amount_cents, message, status,
                      model, payout_rule, cap_per_user_cents,
                      site_label, site_location, site_radius_meters,
-                     area_geometry, area_source, area_name, open_to_additions, starts_at, livemode)
+                     area_geometry, area_source, area_name, open_to_additions, starts_at, livemode,
+                     platform_fee_cents, fee_on_top)
                 VALUES
                     (:sponsor_type, :sponsor_user_id, :sponsor_business_id,
                      :target_type, :target_cleanup_id, :target_geo_unit_id, :target_group_id,
@@ -106,7 +128,8 @@ async def create_sponsorship_checkout_session(
                      :site_radius_meters,
                      CASE WHEN CAST(:area_wkt AS text) IS NULL THEN NULL
                           ELSE ST_GeomFromEWKT(CAST(:area_wkt AS text)) END,
-                     :area_source, :area_name, :open_to_additions, :starts_at, :livemode)
+                     :area_source, :area_name, :open_to_additions, :starts_at, :livemode,
+                     :fee_cents, :fee_on_top)
                 RETURNING id
             """),
             {
@@ -132,6 +155,8 @@ async def create_sponsorship_checkout_session(
                 "open_to_additions": open_to_additions,
                 "starts_at": starts_at,
                 "livemode": stripe_mode.is_live(),
+                "fee_cents": fee_cents,
+                "fee_on_top": fee_cents > 0,
             },
         )
     ).fetchone()
@@ -153,7 +178,15 @@ async def create_sponsorship_checkout_session(
                         },
                     },
                     "quantity": 1,
-                }
+                },
+                *([{
+                    "price_data": {
+                        "currency": "usd",
+                        "unit_amount": fee_cents,
+                        "product_data": {"name": f"Service fee ({fee_pct:g}%)"},
+                    },
+                    "quantity": 1,
+                }] if fee_cents else []),
             ],
             "success_url": success_url,
             "cancel_url": cancel_url,
@@ -389,8 +422,11 @@ async def create_topup_checkout_session(
 ) -> str:
     """Checkout for adding money onto someone else's funded site or area. Refused when the
     sponsor chose sole credit (open_to_additions = false)."""
-    if amount_cents < 500:
-        raise ValueError("The minimum addition is $5.")
+    if amount_cents < MIN_SMALL_PAYMENT_CENTS:
+        raise ValueError(min_payment_message(MIN_SMALL_PAYMENT_CENTS, "addition"))
+    max_cents = await max_payment_cents(db)
+    if amount_cents > max_cents:
+        raise ValueError(max_payment_message(max_cents, "addition"))
     parent = (
         await db.execute(
             text("""
@@ -412,6 +448,8 @@ async def create_topup_checkout_session(
         raise ValueError("The sponsor kept this one as sole credit.")
     if parent["livemode"] != stripe_mode.is_live():
         raise ValueError("That site can't be added to.")  # a sandbox site never takes real money, or the reverse
+    fee_pct = await platform_fee_percent(db)
+    fee_cents = platform_fee_cents(amount_cents, fee_pct)  # on top: the whole amount goes into the pot
 
     row = (
         await db.execute(
@@ -420,7 +458,7 @@ async def create_topup_checkout_session(
                     (sponsor_type, sponsor_user_id, target_type, amount_cents, message, status,
                      model, site_label, site_location, site_radius_meters,
                      area_geometry, area_source, area_name, payout_rule, cap_per_user_cents,
-                     open_to_additions, topup_of, livemode)
+                     open_to_additions, topup_of, livemode, platform_fee_cents, fee_on_top)
                 VALUES
                     ('user', :uid, :target_type, :amount, :message, 'pending_funding',
                      :model, :site_label,
@@ -431,7 +469,7 @@ async def create_topup_checkout_session(
                      CASE WHEN CAST(:area_wkt AS text) IS NULL THEN NULL
                           ELSE ST_GeomFromEWKT(CAST(:area_wkt AS text)) END,
                      :area_source, :area_name, CAST(:payout_rule AS jsonb), :cap,
-                     false, :pid, :livemode)
+                     false, :pid, :livemode, :fee_cents, true)
                 RETURNING id
             """),
             {
@@ -451,6 +489,7 @@ async def create_topup_checkout_session(
                 "cap": parent["cap_per_user_cents"],
                 "pid": str(parent_id),
                 "livemode": stripe_mode.is_live(),
+                "fee_cents": fee_cents,
             },
         )
     ).fetchone()
@@ -469,7 +508,15 @@ async def create_topup_checkout_session(
                         "product_data": {"name": f"Add to: {name}", "description": message or None},
                     },
                     "quantity": 1,
-                }
+                },
+                {
+                    "price_data": {
+                        "currency": "usd",
+                        "unit_amount": fee_cents,
+                        "product_data": {"name": f"Service fee ({fee_pct:g}%)"},
+                    },
+                    "quantity": 1,
+                },
             ],
             "success_url": success_url,
             "cancel_url": cancel_url,

@@ -10,6 +10,9 @@ async def get_game_settings(db: AsyncSession) -> dict[str, float]:
 
 DEFAULT_MIN_PAYMENT_CENTS = 1500
 
+# Fixed floor for the smaller payments: a general fund donation, an Add money top-up and a pool contribution.
+MIN_SMALL_PAYMENT_CENTS = 500
+
 
 async def min_payment_cents(db: AsyncSession) -> int:
     """Global floor for a Hire job price or a sponsorship amount, in cents (game_settings.min_payment_cents)."""
@@ -19,6 +22,36 @@ async def min_payment_cents(db: AsyncSession) -> int:
 
 def min_payment_message(min_cents: int, what: str) -> str:
     return f"The minimum {what} is ${min_cents / 100:,.0f}."
+
+
+DEFAULT_MAX_PAYMENT_CENTS = 1_000_000
+
+
+async def max_payment_cents(db: AsyncSession) -> int:
+    """Global ceiling for a single payment (sponsorship, donation, top-up, pool goal, Hire job price), in cents
+    (game_settings.max_payment_cents)."""
+    row = (await db.execute(text("SELECT value FROM game_settings WHERE key = 'max_payment_cents'"))).first()
+    return int(row[0]) if row else DEFAULT_MAX_PAYMENT_CENTS
+
+
+def max_payment_message(max_cents: int, what: str) -> str:
+    return f"The maximum {what} is ${max_cents / 100:,.0f}."
+
+
+DEFAULT_PLATFORM_FEE_PERCENT = 5.5
+
+
+async def platform_fee_percent(db: AsyncSession) -> float:
+    """Service fee percent added on top of Hire jobs and sponsorships (game_settings.marketplace_platform_fee_percent)."""
+    row = (
+        await db.execute(text("SELECT value FROM game_settings WHERE key = 'marketplace_platform_fee_percent'"))
+    ).first()
+    return float(row[0]) if row else DEFAULT_PLATFORM_FEE_PERCENT
+
+
+def platform_fee_cents(amount_cents: int, fee_pct: float) -> int:
+    """Same rounding as Hire jobs."""
+    return int(round(amount_cents * fee_pct / 100))
 
 
 FT_PER_M = 3.28084
