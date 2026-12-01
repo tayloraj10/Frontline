@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { ChevronLeft } from "lucide-react";
 import ActiveJobBanner from "@/components/marketplace/ActiveJobBanner";
+import StripeTestBanner from "@/components/billing/StripeTestBanner";
 import MoneySupport from "@/components/ui/MoneySupport";
 import { PageShell } from "@/components/ui/PageShell";
 import { requireMarketplace } from "@/lib/marketplace.server";
@@ -13,6 +14,7 @@ export default async function CleanerProfileLayout({ children }: { children: Rea
   const { user, isAdmin } = await requireMarketplace();
   return (
     <PageShell width="wide">
+      <StripeTestBanner />
       <ActiveJobBanner userId={user.id} isAdmin={isAdmin} />
       <Link
         href="/earn"

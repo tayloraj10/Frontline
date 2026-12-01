@@ -7,6 +7,8 @@ export interface PlusEntitlement {
   current_period_end?: string | null;
   cancel_at_period_end?: boolean;
   is_mock?: boolean;
+  /** Owner-only: the backend is on the Stripe sandbox, so no real money moves. */
+  test_mode?: boolean;
   early_access?: boolean;
   earning_cap_multiplier?: number;
   early_access_hours?: number;

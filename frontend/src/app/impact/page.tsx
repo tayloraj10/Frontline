@@ -9,6 +9,7 @@ import { getPaymentsGate } from "@/lib/gameSettings.server";
 import { rewardsVisible } from "@/lib/paymentsVisibility";
 import RewardsTabs from "@/components/RewardsTabs";
 import FlowGuide from "@/components/walkthrough/FlowGuide";
+import StripeTestBanner from "@/components/billing/StripeTestBanner";
 import SubscriptionWidget from "@/components/billing/SubscriptionWidget";
 import { Card } from "@/components/ui/Card";
 import { EmptyState, PageHeader, PageShell, Section } from "@/components/ui/PageShell";
@@ -125,6 +126,7 @@ export default async function ImpactPage({ searchParams }: { searchParams: Promi
       />
 
       <RewardsTabs current="impact" />
+      <StripeTestBanner />
 
       <nav aria-label="Impact view" className="mb-5 grid grid-cols-2 gap-1 rounded-2xl bg-zinc-900 p-1 ring-1 ring-inset ring-zinc-800/60">
         {[

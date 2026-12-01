@@ -171,6 +171,9 @@ export default function SubscriptionWidget({
             {adminPreview && (
               <span className="ml-2 text-[10px] font-semibold uppercase tracking-widest text-emerald-400">Admin preview</span>
             )}
+            {ent?.test_mode && (
+              <span className="ml-2 text-[10px] font-semibold uppercase tracking-widest text-amber-300">Test mode</span>
+            )}
           </h3>
           {ent === null && !error && <p className="text-sm text-zinc-500">Loading...</p>}
           {active && (

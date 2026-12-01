@@ -117,6 +117,12 @@ async def create_portal_session(
     return {"url": url}
 
 
+@router.get("/mode")
+async def get_mode():
+    """Which Stripe account the backend uses, so payment pages can flag sandbox mode. Public: it holds no secrets."""
+    return {"live": stripe_mode.is_live()}
+
+
 @router.get("/entitlement")
 async def get_entitlement(
     owner_type: payments_service.OwnerType,
@@ -126,7 +132,7 @@ async def get_entitlement(
 ):
     summary = await payments_service.get_subscription_summary(db, owner_type, owner_id)
     if await _is_owner(db, user, owner_type, owner_id):
-        return summary
+        return {**summary, "test_mode": not stripe_mode.is_live()}
     # Plus flair is public on profiles and groups; billing detail is not.
     return {"has_premium": summary["has_premium"]}
 

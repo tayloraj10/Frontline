@@ -9,6 +9,7 @@ import FlowGuide from "@/components/walkthrough/FlowGuide";
 import SponsorshipsPanels from "./SponsorshipsPanels";
 import AwaitingReview from "./AwaitingReview";
 import EarnGuideCard from "@/components/marketplace/EarnGuideCard";
+import StripeTestBanner from "@/components/billing/StripeTestBanner";
 import MoneySupport from "@/components/ui/MoneySupport";
 import PayoutSetupCard from "./PayoutSetupCard";
 import DailyLimitNote from "@/components/billing/DailyLimitNote";
@@ -111,6 +112,7 @@ export default async function SponsorshipsPage() {
         titleAction={<FlowGuide id="funding" variant="link" label="How does earning work?" />}
       />
       <RewardsTabs current="paid" />
+      <StripeTestBanner />
       {hasActive && (
         <div className="mb-4">
           {timer && (
