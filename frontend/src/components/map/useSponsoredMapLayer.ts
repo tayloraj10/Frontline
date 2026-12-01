@@ -1,6 +1,7 @@
 "use client";
 
 
+import { ACTIVITY_LAYER_IDS } from "./useMapActivityLayers";
 import { distanceLabel, limitLabel } from "@/lib/distance";
 import { minLargeBags } from "@/lib/sponsoredBags";
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
@@ -573,6 +574,9 @@ export function useSponsoredMapLayer(
 
     const onAreaClick = (e: maplibregl.MapLayerMouseEvent) => {
       if (!showAreasRef.current) return;
+      // A tap on an activity dot (trash report, cleanup, event) opens that dot's card instead.
+      const dotLayers = Object.values(ACTIVITY_LAYER_IDS).filter((id) => m.getLayer(id));
+      if (dotLayers.length && m.queryRenderedFeatures(e.point, { layers: dotLayers }).length) return;
       const f = e.features?.[0];
       if (!f) return;
       const seen = new Set<string>();

@@ -7,6 +7,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import { Section } from "@/components/ui/PageShell";
 import BodyPortal from "@/components/ui/BodyPortal";
 import { useSponsoredMapLayer } from "@/components/map/useSponsoredMapLayer";
+import { ACTIVITY_STYLE, useMapActivityLayers, type ActivityKind } from "@/components/map/useMapActivityLayers";
 import { ExpandIcon, mapIconBtn, newGeolocateControl } from "@/components/map/sponsorMapControls";
 import { Briefcase, ListOrdered, MapPin } from "lucide-react";
 import { cn } from "@/lib/cn";
@@ -14,6 +15,12 @@ import { CategoryChip, SizeBadge } from "@/components/marketplace/CategoryBits";
 import { JOB_FOCUS_EVENT, mk, usd, whenLabel, type BoardPin } from "@/lib/marketplace";
 
 export type MapView = "all" | "sites" | "jobs";
+
+const ACTIVITY_LEGEND: Record<ActivityKind, { label: string; note: string }> = {
+  trash_report: { label: "Trash report", note: "Still open, any age" },
+  cleanup: { label: "Logged cleanup", note: "All time" },
+  event: { label: "Cleanup event", note: "Past 30 days or upcoming" },
+};
 
 const MAPTILER_KEY = process.env.NEXT_PUBLIC_MAPTILER_KEY;
 
@@ -149,6 +156,7 @@ function MapFrame({
   const [showAreas, setShowAreas] = useState(true);
   const [openOnly, setOpenOnly] = useState(false);
   const [layersOpen, setLayersOpen] = useState(false);
+  const [activity, setActivity] = useState<Record<ActivityKind, boolean>>({ trash_report: true, cleanup: true, event: true });
   const { count, siteCount, areaCount, openSiteCount, points } = useSponsoredMapLayer(map, true, {
     sites: showSites && view !== "jobs",
     areas: showAreas && view !== "jobs",
@@ -175,6 +183,10 @@ function MapFrame({
       map.current = null;
     };
   }, []);
+
+  const showActivity = view === "jobs" ? { trash_report: false, cleanup: false, event: false } : activity;
+  const { counts: activityCounts } = useMapActivityLayers(map, ready, showActivity);
+  const activityKinds = Object.keys(ACTIVITY_STYLE) as ActivityKind[];
 
   const jobPins = view === "sites" ? [] : pins.filter((j) => j.latitude != null && j.longitude != null);
   const allPoints = (): [number, number][] => [
@@ -387,6 +399,16 @@ function MapFrame({
                 <span className="shrink-0 rounded bg-emerald-600 px-1 text-[10px] font-bold leading-4 text-white">$ +</span>
                 <span className="text-zinc-300">Open to additions: tap to chip in</span>
               </div>
+              {activityKinds.map((k) => (
+                <div key={k} className="flex min-h-7 items-start gap-2.5 px-3 py-1 text-[13px]">
+                  <span className="mt-1 h-2.5 w-2.5 shrink-0 rounded-full border border-white" style={{ backgroundColor: ACTIVITY_STYLE[k].color }} />
+                  <span className="text-zinc-300">
+                    {ACTIVITY_LEGEND[k].label}
+                    <span className="block text-[11px] text-zinc-500">{ACTIVITY_LEGEND[k].note}</span>
+                  </span>
+                </div>
+              ))}
+              <p className="px-3 pb-1 text-[11px] text-zinc-500">Busy areas show the newest 1,000 reports and 1,500 cleanups in view.</p>
                 </>
               )}
               {view !== "sites" && (
@@ -415,6 +437,17 @@ function MapFrame({
                 <button type="button" onClick={() => setOpenOnly((v) => !v)} aria-pressed={openOnly} className={chip(openOnly)}>
                   Unclaimed only ({openSiteCount})
                 </button>
+                {activityKinds.map((k) => (
+                  <button
+                    key={k}
+                    type="button"
+                    onClick={() => setActivity((a) => ({ ...a, [k]: !a[k] }))}
+                    aria-pressed={activity[k]}
+                    className={chip(activity[k])}
+                  >
+                    {ACTIVITY_STYLE[k].label} ({activityCounts[k]})
+                  </button>
+                ))}
               </div>
                 </>
               )}

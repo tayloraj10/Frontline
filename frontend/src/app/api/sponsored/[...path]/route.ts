@@ -16,6 +16,7 @@ const USER_GET = [
   /^sites$/,
   /^group-areas$/,
   /^map$/,
+  /^map-activity$/,
   /^my-limits$/,
   /^claims\/mine$/,
   new RegExp(`^${UUID}/claim/result$`),
@@ -42,7 +43,7 @@ const ADMIN_POST = [
 ];
 
 /** Browse-only reads that logged-out visitors may make once payments are live for everyone. */
-const PUBLIC_GET = [/^sites$/, /^group-areas$/, /^map$/];
+const PUBLIC_GET = [/^sites$/, /^group-areas$/, /^map$/, /^map-activity$/];
 
 const matches = (patterns: RegExp[], path: string) => patterns.some((p) => p.test(path));
 
