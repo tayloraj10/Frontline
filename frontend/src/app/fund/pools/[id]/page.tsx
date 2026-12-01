@@ -7,11 +7,13 @@ import { daysLeft, describeRule, poolPlace, usd, type SponsorshipPool } from "@/
 import { getPool, requirePoolAccess } from "@/lib/sponsorshipPools.server";
 import ShareButton from "@/components/ShareButton";
 import PoolActions from "./PoolActions";
+import PendingRefresh from "./PendingRefresh";
 import ScrollToButton from "./ScrollToButton";
 import PoolLocation from "./PoolLocation";
 import PoolJobs from "./PoolJobs";
 import PoolManage from "./PoolManage";
 import PoolRespond from "./PoolRespond";
+import PoolMoneyFlow from "../PoolMoneyFlow";
 
 /** One sentence on what the money does, for whoever is looking at the pool. */
 function planLine(pool: SponsorshipPool): string {
@@ -22,15 +24,15 @@ function planLine(pool: SponsorshipPool): string {
   }
   if (pool.plan_kind === "jobs") {
     if (pool.status === "closed") return "The jobs budget is closed and unspent money was returned.";
-    return "Once it is funded, the starter posts cleaning jobs paid from it and contributors approve the finished work.";
+    return "Once it is funded, the pool creator posts cleaning jobs paid from it and contributors approve the finished work.";
   }
   if (pool.plan_kind === "group") {
     const g = pool.handoff_group_name ?? "a group";
     if (pool.status === "active") return `${g} runs the cleanups here and is paid ${describeRule(pool.payout_rule)}.`;
-    if (pool.status === "choosing") return "The group did not take it on. The starter is picking a new plan.";
+    if (pool.status === "choosing") return "The group did not take it on. The pool creator is picking a new plan.";
     return `Once it is funded, ${g} is asked to run the cleanups${pool.handoff_date ? ` around ${new Date(pool.handoff_date + "T00:00:00").toLocaleDateString()}` : ""}.`;
   }
-  if (pool.status === "choosing") return "The starter is picking a new plan.";
+  if (pool.status === "choosing") return "The pool creator is picking a new plan.";
   return `Pays ${describeRule(pool.payout_rule)} once the work is verified.`;
 }
 
@@ -43,6 +45,7 @@ export default async function PoolPage({ params }: { params: Promise<{ id: strin
   const left = daysLeft(pool.deadline);
   return (
     <PageShell>
+      {pool.status === "pending_funding" && <PendingRefresh />}
       <PageHeader
         eyebrow={`Started by ${pool.creator_name}`}
         title={pool.title}
@@ -76,10 +79,10 @@ export default async function PoolPage({ params }: { params: Promise<{ id: strin
               {left} {left === 1 ? "day" : "days"} left
             </span>
           )}
-          {pool.status === "goal_missed" && <Badge variant="neutral">Goal not met, starter deciding</Badge>}
+          {pool.status === "goal_missed" && <Badge variant="neutral">Goal not met, creator deciding</Badge>}
           {pool.status === "handoff" && <Badge variant="neutral">Funded, waiting on {pool.handoff_group_name ?? "a group"}</Badge>}
           {pool.status === "voting" && <Badge variant="neutral">Funded, contributors voting</Badge>}
-          {pool.status === "choosing" && <Badge variant="neutral">Funded, starter choosing a plan</Badge>}
+          {pool.status === "choosing" && <Badge variant="neutral">Funded, creator choosing a plan</Badge>}
           {pool.status === "active" && (
             <Badge variant="success">
               {pool.plan_kind === "group" ? "Funded, run by a group" : pool.plan_kind === "jobs" ? "Funded, posting jobs" : "Funded, open to claim"}
@@ -92,6 +95,7 @@ export default async function PoolPage({ params }: { params: Promise<{ id: strin
         <p className="mt-3 text-xs text-zinc-500">
           {pool.model === "group_area" ? "Area" : "Site"}: {poolPlace(pool)}. {planLine(pool)}
         </p>
+        <PoolMoneyFlow className="mt-2" />
         {pool.my_contribution_cents ? (
           <p className="mt-2 text-xs font-semibold text-emerald-300">You chipped in {usd(pool.my_contribution_cents)}. Thank you.</p>
         ) : null}
@@ -115,12 +119,6 @@ export default async function PoolPage({ params }: { params: Promise<{ id: strin
           </ul>
         </Section>
       )}
-      <p className="mt-6 text-xs text-zinc-500">
-        Money is held until the goal is met. If the pool falls short, the person who started it can go ahead with what
-        was raised, extend the deadline, or cancel and refund everyone. If they do nothing for 14 days, every
-        contribution is refunded in full. A hand-off to a group that is declined or ignored for 7 days goes back to the
-        starter, and a contributor vote with no votes refunds everyone.
-      </p>
     </PageShell>
   );
 }

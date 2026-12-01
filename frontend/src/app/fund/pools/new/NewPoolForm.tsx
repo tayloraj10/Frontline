@@ -1,15 +1,15 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useRouter } from "@/lib/useProgressRouter";
 import Button from "@/components/ui/Button";
 import { ChoiceChips, Field, Note, TextArea, TextInput } from "@/components/ui/fields";
 import SitePlacePicker, { EMPTY_SITE, sitePlaceProblem, type SitePlace } from "@/app/earn/SitePlacePicker";
 import AreaBuilder, { EMPTY_AREA, areaProblem, areaToPayload, type AreaDraft } from "@/app/earn/AreaBuilder";
 import { useLimits } from "@/lib/useLimits";
 import { scrollToTop } from "@/lib/scrollToTop";
-import { maxPaymentMessage, useMaxPaymentCents } from "@/components/billing/ServiceFeeBreakdown";
-import PayoutOptions, { choiceProblem, choiceToPayload, suggestChoice, type PlanChoice } from "../PayoutOptions";
+import ServiceFeeBreakdown, { maxPaymentMessage, useMaxPaymentCents, useServiceFee } from "@/components/billing/ServiceFeeBreakdown";
+import PoolMoneyFlow from "../PoolMoneyFlow";
+import PayoutOptions,{ choiceProblem, choiceToPayload, suggestChoice, type PlanChoice } from "../PayoutOptions";
 
 const STEPS = ["Basics", "Where", "Money"] as const;
 
@@ -20,7 +20,6 @@ async function readError(res: Response, fallback: string) {
 
 /** Mobile-first form that creates a pool, then lands on its page. */
 export default function NewPoolForm({ minCents = 1500 }: { minCents?: number }) {
-  const router = useRouter();
   const lim = useLimits();
   const [title, setTitle] = useState("");
   const [message, setMessage] = useState("");
@@ -30,6 +29,9 @@ export default function NewPoolForm({ minCents = 1500 }: { minCents?: number }) 
   const [goal, setGoal] = useState("1000");
   const [choice, setChoice] = useState<PlanChoice>(() => suggestChoice(100000));
   const [days, setDays] = useState("30");
+  const [first, setFirst] = useState(() => String(minCents / 100));
+  const [abandoned, setAbandoned] = useState(false);
+  const feePercent = useServiceFee();
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [step, setStep] = useState(0);
@@ -37,6 +39,15 @@ export default function NewPoolForm({ minCents = 1500 }: { minCents?: number }) 
   useEffect(() => {
     scrollToTop(rootRef.current);
   }, [step]);
+
+  // Coming back from Stripe without paying: the pool was never created, so clear the placeholder.
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("abandoned");
+    if (!id) return;
+    fetch(`/api/sponsorship-pools/${encodeURIComponent(id)}/abandon`, { method: "POST" }).catch(() => {})
+      .finally(() => setAbandoned(true));
+    window.history.replaceState(null, "", "/fund/pools/new");
+  }, []);
 
   const maxCents = useMaxPaymentCents();
   const goalCents = Math.round(parseFloat(goal || "0") * 100);
@@ -49,6 +60,18 @@ export default function NewPoolForm({ minCents = 1500 }: { minCents?: number }) 
         : goalCents > maxCents
           ? maxPaymentMessage(maxCents)
           : null;
+
+  const firstCents = Math.round(parseFloat(first || "0") * 100);
+  const firstError =
+    first === ""
+      ? null
+      : firstCents < minCents
+        ? `Your first contribution must be at least $${(minCents / 100).toLocaleString()}.`
+        : goalCents > 0 && firstCents > goalCents
+          ? "Your first contribution cannot be more than the goal."
+          : firstCents > maxCents
+            ? maxPaymentMessage(maxCents)
+            : null;
 
   const changeGoal = (v: string) => {
     setGoal(v);
@@ -83,6 +106,8 @@ export default function NewPoolForm({ minCents = 1500 }: { minCents?: number }) 
     if (goalError) return setError(goalError);
     const planProblem = choiceProblem(choice, goalCents);
     if (planProblem) return setError(planProblem);
+    if (first === "") return setError("Enter your first contribution.");
+    if (firstError) return setError(firstError);
     setLoading(true);
     setError(null);
     try {
@@ -103,11 +128,15 @@ export default function NewPoolForm({ minCents = 1500 }: { minCents?: number }) 
               }
             : { area: areaToPayload(area), area_name: area.name.trim() || null }),
           days: parseInt(days, 10),
+          first_cents: firstCents,
+          success_url: `${window.location.origin}/fund/pools/{pool_id}?paid=1`,
+          cancel_url: `${window.location.origin}/fund/pools/new?abandoned={pool_id}`,
         }),
       });
       if (!res.ok) throw new Error(await readError(res, "Could not start the pool."));
       const pool = await res.json();
-      router.push(`/fund/pools/${pool.id}`);
+      // The pool only goes live once this first payment lands.
+      window.location.assign(pool.url);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not start the pool.");
       setLoading(false);
@@ -174,9 +203,24 @@ export default function NewPoolForm({ minCents = 1500 }: { minCents?: number }) 
               ]}
             />
           </Field>
+          <Field
+            label="Your first contribution in dollars"
+            hint={`Every pool starts with money from its creator, at least $${(minCents / 100).toLocaleString()}. It counts toward the goal.`}
+            error={firstError}
+          >
+            <TextInput inputMode="decimal" value={first} onChange={(e) => setFirst(e.target.value.replace(/[^0-9.]/g, ""))} />
+          </Field>
+          <ServiceFeeBreakdown
+            amountCents={firstError ? 0 : firstCents}
+            feePercent={feePercent}
+            label="Goes toward the goal"
+            note="The pool is only created once this payment goes through. If you leave checkout, nothing is charged and nothing is created."
+          />
+          <PoolMoneyFlow label="How does the money work for contributors?" />
         </div>
       )}
-      {error && <Note tone="warn">{error}</Note>}
+      {abandoned && !error && <Note tone="warn">Pool not created. Nothing was charged. You can start again any time.</Note>}
+      {error &&<Note tone="warn">{error}</Note>}
       <div className="flex gap-2">
         {step > 0 && (
           <Button
@@ -195,7 +239,7 @@ export default function NewPoolForm({ minCents = 1500 }: { minCents?: number }) 
           </Button>
         ) : (
           <Button className="flex-1" loading={loading} onClick={submit}>
-            Start the pool
+            Pay and start the pool
           </Button>
         )}
       </div>

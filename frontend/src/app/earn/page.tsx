@@ -14,6 +14,7 @@ import MoneySupport from "@/components/ui/MoneySupport";
 import PayoutSetupCard from "./PayoutSetupCard";
 import DailyLimitNote from "@/components/billing/DailyLimitNote";
 import { getSponsorBusinesses } from "@/lib/sponsorBusinesses";
+import { canManageMoney } from "@/lib/adminRoles";
 import { getMarketplaceAccess, mkFetch } from "@/lib/marketplace.server";
 import MarketplaceHome from "@/components/marketplace/MarketplaceHome";
 import ActiveJobView from "@/components/marketplace/ActiveJobView";
@@ -39,9 +40,10 @@ export default async function SponsorshipsPage() {
   if (!user && !(paymentsGate.preview && paymentsGate.enabled)) redirect("/login");
   if (user && !rewardsVisible(paymentsGate, isAdmin, !!profile?.rewards_beta)) redirect("/");
 
-  const [businessOptions, { allowed: hireOn }] = await Promise.all([
+  const [businessOptions, { allowed: hireOn }, moneyAdmin] = await Promise.all([
     user ? getSponsorBusinesses(supabase, user.id) : Promise.resolve([]),
     getMarketplaceAccess(),
+    user ? canManageMoney(user.id, isAdmin) : Promise.resolve(false),
   ]);
 
   let jobsView: React.ReactNode = undefined;
@@ -129,6 +131,7 @@ export default async function SponsorshipsPage() {
         businesses={businessOptions}
         currentUserId={user?.id ?? ""}
         isAdmin={isAdmin}
+        showAdminLink={moneyAdmin}
         fundOnHire={hireOn}
         jobsView={jobsView}
         hasActive={hasActive}

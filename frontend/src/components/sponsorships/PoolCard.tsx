@@ -4,11 +4,12 @@ import ProgressBar from "@/components/ui/ProgressBar";
 import { daysLeft, describeRule, poolPlace, usd, type SponsorshipPool } from "@/lib/sponsorshipPools";
 
 const STATUS_LABEL: Record<SponsorshipPool["status"], string> = {
+  pending_funding: "Awaiting first payment",
   open: "Open",
   goal_missed: "Goal not met",
   handoff: "Group deciding",
   voting: "Voting",
-  choosing: "Starter choosing",
+  choosing: "Creator choosing",
   active: "Funded",
   expired: "Refunded",
   cancelled: "Cancelled",

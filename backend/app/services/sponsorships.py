@@ -253,6 +253,10 @@ async def mark_funded_from_checkout_session(db: AsyncSession, session: dict) -> 
     if not sponsorship_id:
         logger.warning("Checkout session %s (payment mode) has no sponsorship_id metadata", session.get("id"))
         return
+    from app.services.sponsorship_cancel import refund_stray_payment
+
+    if await refund_stray_payment(db, sponsorship_id, session.get("payment_intent"), session.get("livemode")):
+        return
 
     topup = (
         await db.execute(
@@ -330,41 +334,72 @@ async def mark_funded_from_checkout_session(db: AsyncSession, session: dict) -> 
         )
 
 
-async def mark_refunded_from_payment_intent(db: AsyncSession, payment_intent_id: str) -> None:
-    topup = (
+async def mark_refunded_from_charge(db: AsyncSession, charge: dict) -> None:
+    """charge.refunded from Stripe. Refunds made by the in-app removal flow carry frontline_cancel
+    metadata and are booked by that flow, so only the rest (dashboard refunds) are counted here.
+    A partial refund takes its amount share (the fee share stripped) off the balance and keeps the
+    row live; only a full refund marks it refunded."""
+    payment_intent_id = charge.get("payment_intent")
+    if not payment_intent_id:
+        return
+    row = (
         await db.execute(
             text("""
-                SELECT topup_of, amount_cents FROM sponsorships
-                WHERE stripe_payment_intent_id = :pi AND topup_of IS NOT NULL
-                  AND status IN ('funded', 'released', 'exhausted')
+                SELECT id, topup_of, amount_cents, platform_fee_cents, fee_on_top, refunded_cents, status,
+                       COALESCE(sponsor_user_id, (SELECT b.created_by FROM partner_businesses b
+                                                  WHERE b.id = sponsor_business_id)) AS notify_uid
+                FROM sponsorships
+                WHERE stripe_payment_intent_id = :pi AND status IN ('funded', 'released', 'exhausted', 'closing')
+                FOR UPDATE
             """),
             {"pi": payment_intent_id},
         )
     ).fetchone()
-    if topup is not None:
-        await db.execute(
-            text("UPDATE sponsorships SET remaining_cents = GREATEST(COALESCE(remaining_cents, 0) - :amt, 0) WHERE id = :pid"),
-            {"amt": topup.amount_cents, "pid": str(topup.topup_of)},
+    if row is None:
+        await db.rollback()
+        return
+    try:
+        refunds = stripe_mode.client_for(charge.get("livemode")).refunds.list(
+            params={"payment_intent": payment_intent_id, "limit": 100}
         )
-    refunded = (
-        await db.execute(
-            text("""
-                UPDATE sponsorships
-                SET status = 'refunded'
-                WHERE stripe_payment_intent_id = :pi AND status IN ('funded', 'released', 'exhausted')
-                RETURNING sponsor_user_id, amount_cents
-            """),
-            {"pi": payment_intent_id},
+        outside = sum(
+            r.amount for r in refunds.data
+            if r.status in ("succeeded", "pending") and not (r.metadata or {}).get("frontline_cancel")
         )
-    ).fetchall()
+    except Exception:
+        logger.exception("sponsorship refund: could not list refunds for %s, using charge total", payment_intent_id)
+        outside = int(charge.get("amount_refunded") or 0)
+    delta = outside - int(row.refunded_cents)
+    if delta <= 0:
+        await db.rollback()
+        return
+    charged = int(row.amount_cents) + (int(row.platform_fee_cents) if row.fee_on_top else 0)
+    amount_part = min(delta * int(row.amount_cents) // max(charged, 1), int(row.amount_cents))
+    # A closing sponsorship stays closing even when fully refunded here, so its removal still finishes and
+    # refunds everyone who added money. Its own share is then capped at what is left on the charge.
+    full = outside >= charged and row.status != "closing"
+    await db.execute(
+        text("""
+            UPDATE sponsorships
+            SET refunded_cents = :outside, status = CASE WHEN :full THEN 'refunded' ELSE status END
+            WHERE id = :id
+        """),
+        {"id": str(row.id), "outside": outside, "full": full},
+    )
+    await db.execute(
+        text("UPDATE sponsorships SET remaining_cents = GREATEST(COALESCE(remaining_cents, 0) - :amt, 0) WHERE id = :id"),
+        {"amt": amount_part, "id": str(row.topup_of or row.id)},
+    )
     await db.commit()
     from app.services.marketplace import _notify_safe
 
-    for r in refunded:
-        await _notify_safe(
-            db, r.sponsor_user_id, "sponsorship_refunded", "Your sponsorship was refunded",
-            f"${r.amount_cents / 100:,.2f} went back to your card, so the sponsorship is closed.", "/earn", "Open Earn",
-        )
+    if full:
+        body = f"${charged / 100:,.2f} went back to your card, so the sponsorship is closed."
+    elif row.status == "closing":
+        body = f"${delta / 100:,.2f} of your ${charged / 100:,.2f} went back to your card."
+    else:
+        body = f"${delta / 100:,.2f} of your ${charged / 100:,.2f} went back to your card. The rest stays in the sponsorship."
+    await _notify_safe(db, row.notify_uid, "sponsorship_refunded", "Your sponsorship was refunded", body, "/earn", "Open Earn")
 
 
 async def release_sponsorship(db: AsyncSession, sponsorship_id: UUID, released_by: UUID) -> bool:
@@ -389,7 +424,7 @@ async def list_sponsorships(db: AsyncSession, status: str | None = None) -> list
             s.id, s.sponsor_type, s.sponsor_user_id, s.sponsor_business_id,
             s.target_type, s.target_cleanup_id, s.target_geo_unit_id,
             s.amount_cents, s.currency, s.message, s.status,
-            s.released_at, s.created_at,
+            s.released_at, s.created_at, s.topup_of, s.refunded_cents, s.cancelled_at, s.cancel_reason,
             s.model, s.payout_rule, s.remaining_cents, s.site_label, s.area_name,
             s.target_group_id, tg.name AS target_group_name,
             up.display_name AS sponsor_user_name,

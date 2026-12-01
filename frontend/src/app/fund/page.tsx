@@ -44,7 +44,7 @@ export default async function MarketplacePage() {
         compact
         eyebrow="Rewards"
         title={FUND_TAB_LABEL}
-        subtitle="Hire a neighbor, sponsor a place, or crowdfund a big cleanup."
+        subtitle="Hire a neighbor, sponsor a cleanup, or crowdfund a big project."
         titleAction={<FlowGuide id="marketplace" variant="link" label="How does funding work?" />}
       />
       <RewardsTabs current="hire" />

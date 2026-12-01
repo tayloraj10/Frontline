@@ -1,4 +1,4 @@
-export type PoolStatus = "open" | "goal_missed" | "handoff" | "voting" | "choosing" | "active" | "expired" | "cancelled" | "closed";
+export type PoolStatus = "pending_funding" | "open" | "goal_missed" | "handoff" | "voting" | "choosing" | "active" | "expired" | "cancelled" | "closed";
 
 export type PlanKind = "rule" | "group" | "vote" | "jobs";
 

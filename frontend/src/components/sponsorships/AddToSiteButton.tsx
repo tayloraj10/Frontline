@@ -92,6 +92,7 @@ export default function AddToSiteButton({ id, label, autoOpen = false, successPa
         label="Goes into the pot"
         note="The service fee is added on top, so the whole amount goes to cleanups."
       />
+      <p className="text-xs text-zinc-500">If the sponsor removes this, you get back your share of what is left, fee included.</p>
       {error && <Note tone="warn">{error}</Note>}
       <div className="flex gap-2">
         <Button className="flex-1" loading={busy} onClick={go}>

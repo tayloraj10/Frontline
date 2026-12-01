@@ -6,7 +6,8 @@ import Button from "@/components/ui/Button";
 import { Note } from "@/components/ui/fields";
 import { Card } from "@/components/ui/Card";
 import { daysLeft, usd, type SponsorshipPool } from "@/lib/sponsorshipPools";
-import PayoutOptions, { choiceProblem, choiceToPayload, suggestChoice, type PlanChoice } from "../PayoutOptions";
+import DisclosureButton from "../DisclosureButton";
+import PayoutOptions,{ choiceProblem, choiceToPayload, suggestChoice, type PlanChoice } from "../PayoutOptions";
 
 async function readError(res: Response, fallback: string) {
   const data = await res.json().catch(() => null);
@@ -101,8 +102,11 @@ export default function PoolManage({ pool }: { pool: SponsorshipPool }) {
     </Button>
   );
 
+  // The card only earns its place when there are decisions to show above the toggle; alone, the toggle sits flush like its siblings.
+  const hasDecision = pool.status === "goal_missed" || pool.status === "choosing" || pool.status === "handoff";
+  const Wrapper = hasDecision ? Card : "div";
   return (
-    <Card className="mb-4 space-y-3 p-4">
+    <Wrapper className={hasDecision ? "mb-4 space-y-3 p-4" : "mb-4 space-y-3"}>
       {pool.status === "goal_missed" && (
         <div className="space-y-3">
           <h2 className="text-base font-bold text-zinc-100">The goal was not met. What now?</h2>
@@ -145,14 +149,9 @@ export default function PoolManage({ pool }: { pool: SponsorshipPool }) {
       )}
       {!planLocked && (
         <div>
-          <button
-            type="button"
-            onClick={() => setEditing(!editing)}
-            aria-expanded={editing}
-            className="min-h-11 text-sm font-bold text-zinc-200 underline touch-manipulation"
-          >
+          <DisclosureButton open={editing} onClick={() => setEditing(!editing)}>
             {editing ? "Close" : "Change how the money is used"}
-          </button>
+          </DisclosureButton>
           {editing && (
             <div className="mt-2 space-y-3">
               {pool.status === "active" && <Note tone="info">You can change this until the first payout is made.</Note>}
@@ -165,6 +164,6 @@ export default function PoolManage({ pool }: { pool: SponsorshipPool }) {
         </div>
       )}
       {error && <Note tone="warn">{error}</Note>}
-    </Card>
+    </Wrapper>
   );
 }

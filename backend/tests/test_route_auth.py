@@ -6,15 +6,21 @@ Stripe webhooks authenticate by signature, so they are the only allowlisted exce
 
 from fastapi.routing import APIRoute
 
-from app.core.auth import optional_user, require_admin, require_service, require_user
+from app.core.auth import optional_user, require_admin, require_payments_admin, require_service, require_user
 from app.main import app
 
 AUDITED_PREFIXES = ("/api/marketplace", "/api/payments", "/api/sponsorships")
-AUTH_DEPS = {require_user, require_admin, require_service}
+AUTH_DEPS = {require_user, require_admin, require_payments_admin, require_service}
 SIGNATURE_VERIFIED = {"/api/payments/webhooks/stripe"}
 # Static job-category catalog (labels, icons, colors) and the Stripe test/live flag for the test-mode banner:
 # no user data, so no auth at all.
-PUBLIC_STATIC = {"/api/marketplace/categories", "/api/payments/mode"}
+# The sponsorship service fee percent and the map activity layers (public reports, cleanups, events) are the same.
+PUBLIC_STATIC = {
+    "/api/marketplace/categories",
+    "/api/payments/mode",
+    "/api/sponsorships/fee",
+    "/api/sponsorships/map-activity",
+}
 # Read-only browse routes a logged-out visitor may call. They must use optional_user (never skip auth
 # silently); the frontend proxies also only forward them when the payments gate is on.
 PUBLIC_READS = {

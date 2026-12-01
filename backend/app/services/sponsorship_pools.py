@@ -36,6 +36,7 @@ logger = logging.getLogger(__name__)
 MIN_CONTRIBUTION_CENTS = MIN_SMALL_PAYMENT_CENTS
 POOL_DAYS_DEFAULT = 30
 POOL_DAYS_MAX = 90
+PENDING_MINUTES = 30  # how long a new pool waits for its first payment before it is thrown away
 MISSED_DAYS = 14  # how long a pool that missed its goal (or whose hand-off fell through) waits for the starter before refunding
 HANDOFF_DAYS = 7  # how long a group admin has to accept a hand-off
 VOTE_DAYS = 7  # how long contributors have to vote
@@ -172,7 +173,12 @@ async def create_pool(
     group_id: UUID | None = None,
     handoff_note: str | None = None,
     handoff_date: str | None = None,
+    first_cents: int = 0,
+    success_url: str = "",
+    cancel_url: str = "",
 ) -> dict:
+    """Validate everything, then hold the pool as pending_funding and return the Stripe Checkout link for
+    the starter's first contribution. The pool only goes live (status 'open') when that payment lands."""
     title = (title or "").strip()
     if not 3 <= len(title) <= 80:
         raise PoolError(422, "Give the pool a title of 3 to 80 characters.")
@@ -183,6 +189,10 @@ async def create_pool(
     max_goal = await max_payment_cents(db)
     if goal_cents > max_goal:
         raise PoolError(422, max_payment_message(max_goal, "goal"))
+    if first_cents < min_goal:
+        raise PoolError(422, min_payment_message(min_goal, "first contribution"))
+    if first_cents > goal_cents:
+        raise PoolError(422, "Your first contribution cannot be more than the goal.")
     if model not in ("site", "group_area"):
         raise PoolError(422, "A pool funds a cleanup site or a group area.")
     message = (message or "").strip()[:500] or None
@@ -213,7 +223,7 @@ async def create_pool(
                     (creator_id, title, message, goal_cents, payout_rule, cap_per_user_cents, model,
                      site_label, site_location, site_radius_meters,
                      area_geometry, area_source, area_name, deadline,
-                     plan_kind, handoff_group_id, handoff_note, handoff_date)
+                     plan_kind, handoff_group_id, handoff_note, handoff_date, status)
                 VALUES (:creator, :title, :message, :goal, CAST(:rule AS jsonb), :cap, :model, :label,
                         CASE WHEN CAST(:model AS text) = 'site'
                              THEN ST_SetSRID(ST_MakePoint(CAST(:lon AS double precision),
@@ -223,7 +233,7 @@ async def create_pool(
                         CASE WHEN CAST(:area_wkt AS text) IS NULL THEN NULL
                              ELSE ST_GeomFromEWKT(CAST(:area_wkt AS text)) END,
                         :area_source, :area_name, :deadline,
-                        :plan_kind, CAST(:hgroup AS uuid), :hnote, CAST(:hdate AS date))
+                        :plan_kind, CAST(:hgroup AS uuid), :hnote, CAST(:hdate AS date), 'pending_funding')
                 RETURNING id
             """),
             {
@@ -242,7 +252,14 @@ async def create_pool(
         )
     ).fetchone()
     await db.commit()
-    return await get_pool(db, row.id, creator_id)
+    cancel = cancel_url.replace("{pool_id}", str(row.id))
+    success = success_url.replace("{pool_id}", str(row.id))
+    try:
+        url = await _start_checkout(db, row.id, creator_id, title, first_cents, success, cancel, expires_minutes=PENDING_MINUTES)
+    except Exception:
+        await _discard_pool(db, row.id)
+        raise
+    return {"id": str(row.id), "url": url}
 
 
 async def _refund_contributions(db: AsyncSession, pool_id: UUID, only_id: str | None = None) -> int:
@@ -286,6 +303,60 @@ async def _refund_contributions(db: AsyncSession, pool_id: UUID, only_id: str | 
     return done
 
 
+async def _discard_pool(db: AsyncSession, pool_id: UUID, creator_id: UUID | None = None) -> bool:
+    """Throw away a pool that never got its first payment. Only a pending_funding pool with nothing paid
+    is deleted (its contribution rows go with it); any open checkout is expired first so it cannot be paid late."""
+    sessions = (
+        await db.execute(
+            text("""
+                SELECT c.stripe_checkout_session_id AS sid, c.livemode
+                FROM sponsorship_pool_contributions c JOIN sponsorship_pools p ON p.id = c.pool_id
+                WHERE p.id = :p AND p.status = 'pending_funding' AND c.status = 'pending'
+                  AND c.stripe_checkout_session_id IS NOT NULL
+                  AND (CAST(:u AS uuid) IS NULL OR p.creator_id = CAST(:u AS uuid))
+            """),
+            {"p": str(pool_id), "u": str(creator_id) if creator_id else None},
+        )
+    ).fetchall()
+    for r in sessions:
+        try:
+            _client(r.livemode).checkout.sessions.expire(r.sid)
+        except Exception:  # already expired or paid: the paid case is handled below
+            logger.info("sponsorship pool: could not expire checkout session %s", r.sid)
+    deleted = (
+        await db.execute(
+            text("""
+                DELETE FROM sponsorship_pools p
+                WHERE p.id = :p AND p.status = 'pending_funding'
+                  AND (CAST(:u AS uuid) IS NULL OR p.creator_id = CAST(:u AS uuid))
+                  AND NOT EXISTS (SELECT 1 FROM sponsorship_pool_contributions c
+                                  WHERE c.pool_id = p.id AND c.status = 'paid')
+                RETURNING p.id
+            """),
+            {"p": str(pool_id), "u": str(creator_id) if creator_id else None},
+        )
+    ).fetchone()
+    await db.commit()
+    return deleted is not None
+
+
+async def abandon_pool(db: AsyncSession, pool_id: UUID, user_id: UUID) -> None:
+    """The starter backed out of checkout: the pool is cancelled completely."""
+    await _discard_pool(db, pool_id, user_id)
+
+
+async def _sweep_unfunded_pools(db: AsyncSession) -> None:
+    stale = (
+        await db.execute(
+            text("SELECT id FROM sponsorship_pools WHERE status = 'pending_funding' "
+                 "AND created_at < now() - make_interval(mins => :m)"),
+            {"m": PENDING_MINUTES + 30},
+        )
+    ).scalars().all()
+    for pid in stale:
+        await _discard_pool(db, pid)
+
+
 async def expire_due_pools(db: AsyncSession) -> None:
     """Lazy expiry: runs whenever pools are read, so no scheduler is needed.
 
@@ -318,6 +389,7 @@ async def expire_due_pools(db: AsyncSession) -> None:
             db, p.creator_id, "sponsorship_pool_expired", "Your pool closed",
             f"\"{p.title}\" closed and every contribution was refunded.", f"/fund/pools/{p.id}", "View",
         )
+    await _sweep_unfunded_pools(db)
     await _resolve_handoffs(db)
     await _resolve_votes(db)
     await _expire_jobs_pools(db)
@@ -401,6 +473,8 @@ async def get_pool(db: AsyncSession, pool_id: UUID, viewer_id: UUID | None) -> d
     pool = dict(row)
     for k in ("id", "creator_id", "sponsorship_id", "handoff_group_id"):
         pool[k] = str(pool[k]) if pool[k] else None
+    if pool["status"] == "pending_funding" and (not viewer_id or pool["creator_id"] != str(viewer_id)):
+        raise PoolError(404, "Pool not found.")
     contributors = (
         await db.execute(
             text("""
@@ -463,7 +537,7 @@ async def list_pools(db: AsyncSession, viewer_id: UUID | None) -> dict:
             await db.execute(
                 text(
                     _POOL_SELECT
-                    + """ WHERE p.status <> 'open' AND (p.creator_id = :u OR EXISTS (
+                    + """ WHERE p.status NOT IN ('open', 'pending_funding') AND (p.creator_id = :u OR EXISTS (
                             SELECT 1 FROM sponsorship_pool_contributions c
                             WHERE c.pool_id = p.id AND c.user_id = :u AND c.status IN ('paid', 'refunded')))
                           ORDER BY p.created_at DESC LIMIT 20"""
@@ -501,6 +575,14 @@ async def start_contribution(
         raise PoolError(422, f"The minimum contribution is ${MIN_CONTRIBUTION_CENTS // 100}.")
     # Never collect more than the pool still needs (the last contributor tops it off exactly).
     amount_cents = min(amount_cents, remaining)
+    return await _start_checkout(db, pool_id, user_id, pool["title"], amount_cents, success_url, cancel_url)
+
+
+async def _start_checkout(
+    db: AsyncSession, pool_id: UUID, user_id: UUID, title: str, amount_cents: int,
+    success_url: str, cancel_url: str, expires_minutes: int | None = None,
+) -> str:
+    """Record a pending contribution and return its Stripe Checkout link (service fee on top)."""
     # Service fee on top, like Hire jobs: the whole amount counts toward the goal. Refunds give it back.
     fee_pct = await platform_fee_percent(db)
     fee_cents = platform_fee_cents(amount_cents, fee_pct)
@@ -525,7 +607,7 @@ async def start_contribution(
                         "currency": "usd",
                         "unit_amount": amount_cents,
                         "product_data": {
-                            "name": f"Pooled sponsorship: {pool['title']}",
+                            "name": f"Pooled sponsorship: {title}",
                             "description": "Held until the goal is met. Refunded in full, fee included, if it is not.",
                         },
                     },
@@ -542,6 +624,7 @@ async def start_contribution(
                 "cancel_url": cancel_url,
                 "metadata": meta,
                 "payment_intent_data": {"metadata": meta},
+                **({"expires_at": int((datetime.now(timezone.utc) + timedelta(minutes=expires_minutes)).timestamp())} if expires_minutes else {}),
             }
         )
     except stripe.StripeError as e:
@@ -556,6 +639,21 @@ async def start_contribution(
     )
     await db.commit()
     return session.url
+
+
+async def _refund_orphan_payment(db: AsyncSession, contribution_id: str, session: dict) -> None:
+    """A checkout was paid after its pool was thrown away (the contribution row is gone): refund the
+    payment straight away so nobody is charged for a pool that does not exist."""
+    still_there = (
+        await db.execute(text("SELECT 1 FROM sponsorship_pool_contributions WHERE id = :id"), {"id": contribution_id})
+    ).fetchone()
+    pi = session.get("payment_intent")
+    if still_there or not pi:
+        return
+    try:
+        _client(bool(session.get("livemode"))).refunds.create(params={"payment_intent": pi})
+    except Exception:
+        logger.exception("sponsorship pool: could not refund orphan payment %s", pi)
 
 
 async def mark_contribution_paid(db: AsyncSession, session: dict) -> bool:
@@ -577,7 +675,18 @@ async def mark_contribution_paid(db: AsyncSession, session: dict) -> bool:
     ).fetchone()
     await db.commit()
     if row is None:
+        await _refund_orphan_payment(db, contribution_id, session)
         return True
+    went_live = (
+        await db.execute(
+            text("""
+                UPDATE sponsorship_pools SET status = 'open', deadline = now() + (deadline - created_at)
+                WHERE id = :p AND status = 'pending_funding' RETURNING id
+            """),
+            {"p": str(row.pool_id)},
+        )
+    ).fetchone()
+    await db.commit()
     pool = (
         await db.execute(
             text("SELECT status FROM sponsorship_pools WHERE id = :p"), {"p": str(row.pool_id)}
@@ -592,7 +701,8 @@ async def mark_contribution_paid(db: AsyncSession, session: dict) -> bool:
         return True
     await _notify_safe(
         db, row.user_id, "sponsorship_pool_thanks", "Thanks for chipping in",
-        f"${row.amount_cents / 100:.2f} is held until the pool reaches its goal.",
+        f"${row.amount_cents / 100:.2f} is held until the pool reaches its goal."
+        if not went_live else f"Your pool is live with your first ${row.amount_cents / 100:.2f}.",
         f"/fund/pools/{row.pool_id}", "View pool",
     )
     await _activate_if_funded(db, row.pool_id)

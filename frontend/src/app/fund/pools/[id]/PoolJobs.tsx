@@ -123,7 +123,7 @@ export default function PoolJobs({ pool }: { pool: SponsorshipPool }) {
           {usd(pool.balance_cents ?? 0)} left to spend of {usd(pool.raised_cents)}.{" "}
           {pool.is_creator
             ? `You post the jobs. People who chipped in approve the work, and any money still unspent after ${left} ${left === 1 ? "day" : "days"} goes back to them.`
-            : "The starter posts cleaning jobs. People who chipped in approve the finished work, and unspent money goes back to them."}
+            : "The pool creator posts cleaning jobs. People who chipped in approve the finished work, and unspent money goes back to them."}
         </p>
       )}
       {closed && <p className="text-sm text-zinc-300">Unspent money was returned to contributors in proportion to what each gave.</p>}

@@ -226,9 +226,12 @@ export default function PayoutOptions({
                   type="button"
                   onClick={() => setAdjusting(adjusting === c.opt ? null : c.opt)}
                   aria-expanded={adjusting === c.opt}
-                  className="min-h-11 text-xs font-bold text-zinc-300 underline touch-manipulation"
+                  className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-zinc-600 bg-zinc-800 px-4 text-xs font-bold text-zinc-100 hover:bg-zinc-700 touch-manipulation"
                 >
                   {adjusting === c.opt ? "Done" : c.opt === "group" ? "Choose group" : "Adjust"}
+                  <span aria-hidden="true" className={`text-zinc-400 transition-transform ${adjusting === c.opt ? "rotate-180" : ""}`}>
+                    ▾
+                  </span>
                 </button>
                 {adjusting === c.opt && c.opt === "group" && <GroupPicker value={value} onChange={set} />}
                 {adjusting === c.opt && c.opt === "bag" && (

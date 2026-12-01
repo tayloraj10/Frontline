@@ -16,6 +16,7 @@ export default function SponsorshipsPanels({
   businesses,
   currentUserId,
   isAdmin,
+  showAdminLink = isAdmin,
   fundOnHire = false,
   jobsView,
   extras,
@@ -24,6 +25,8 @@ export default function SponsorshipsPanels({
   businesses: { id: string; name: string }[];
   currentUserId: string;
   isAdmin: boolean;
+  /** Site admins and payments admins get the Sponsorship admin link. */
+  showAdminLink?: boolean;
   /** When the Hire tab exists, funding lives there and Earn only shows claiming. */
   fundOnHire?: boolean;
   /** Neighbor job board, shown behind a toggle on the Earn view. */
@@ -108,7 +111,7 @@ export default function SponsorshipsPanels({
           <SponsorshipsHub businesses={businesses} currentUserId={currentUserId} isAdmin={isAdmin} open="fund" />
         </div>
       )}
-      {isAdmin && (
+      {showAdminLink && (
         <Link
           href="/earn/admin"
           className="mt-6 flex w-full flex-col items-center justify-center gap-2 rounded-2xl bg-violet-500 px-5 py-3 text-white shadow-elevation-1 touch-manipulation transition-transform active:scale-[0.98]"

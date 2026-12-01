@@ -82,6 +82,7 @@ const SECTIONS: Section[] = [
           <li>Payout rules: one payout (first approved cleaner takes it all), fixed amount per cleanup, per bag, or per attendee (areas only). The last payout gets any remainder.</li>
           <li>A funded pool closes when it runs out. Plus members get early access before it opens to everyone.</li>
           <li>Service fee: the same percent as Hire jobs (marketplace_platform_fee_percent, default 5.5) is added <B>on top</B> of site, area and group sponsorships, Add money top-ups and pool contributions, as a separate Checkout line. The whole amount goes to cleanups; payouts never touch the fee. Gifts to Frontline&apos;s general fund have no fee. Stored per row in platform_fee_cents with fee_on_top. Pool refunds give the fee back (full refunds in full, partial close refunds pro rata).</li>
+          <li>Removal: the sponsor or a payments admin can remove a site, area or group sponsorship. Refundable is remaining_cents minus allocations waiting on review, split pro rata across the sponsor and every funded Add money top-up, fee included. Money already paid out stays paid. With live claims or pending reviews the row goes to <B>closing</B> (off the map, no new claims) and is refunded automatically once that work ends; otherwise it goes straight to <B>cancelled</B>. A payments admin can also refund one top-up on its own.</li>
         </UL>
         <H>Earning</H>
         <UL>
@@ -116,7 +117,10 @@ const SECTIONS: Section[] = [
         <H>Fee and break even</H>
         <P>
           Stripe charges 2.9% plus 30 cents on the card. At the $15 minimum job, about 5.05% covers it, so 5.5% breaks even and earns a
-          little more on larger jobs. The Hire fee check in Settings shows the result for any fee, price and Stripe rate.
+          little more on larger jobs. The Hire fee check in Settings shows the result for any fee, price and Stripe rate. Minimums:
+          min_payment_cents ($15) for jobs, pool goals and site, area or group sponsorships, and a fixed $5 for general fund
+          gifts, Add money and pool contributions. Small payments lose a little to Stripe&apos;s 30 cents, and a fee free $5
+          donation costs about 45 cents.
         </P>
         <H>Rules that protect the platform</H>
         <UL>
@@ -138,7 +142,7 @@ const SECTIONS: Section[] = [
           <li>checkout.session.completed: activates Plus or marks a sponsorship funded.</li>
           <li>customer.subscription.updated and .deleted: keeps Plus status in sync.</li>
           <li>invoice.payment_failed: logged for follow up.</li>
-          <li>charge.refunded: marks a sponsorship refunded.</li>
+          <li>charge.refunded: for refunds made in the Stripe dashboard, takes the refunded amount off the balance and marks the row refunded only when the whole charge is refunded. Refunds our cancel flow made (metadata frontline_cancel) are skipped because the rows are already updated.</li>
           <li>account.updated: keeps a person&apos;s or group&apos;s payouts_enabled flag in step with Stripe.</li>
           <li>charge.dispute.created and transfer.reversed: money may have left, so every admin gets an alert. Review in Stripe before any related payout moves.</li>
         </UL>
@@ -161,7 +165,8 @@ const SECTIONS: Section[] = [
           <li><B>Strikes:</B> reinstate a suspended cleaner from the cleaner list after a conversation.</li>
           <li><B>Alerts:</B> chargebacks, reversed payouts and a stalled sweep arrive as admin notifications.</li>
           <li><B>A cleaner says they were not paid:</B> find their account in the Stripe dashboard (Connect, Accounts) and check that payouts are enabled. If their setup is not finished, nothing can transfer. Then check the Stripe dashboard transfers list.</li>
-          <li><B>Refunds:</B> issue them in the Stripe dashboard. The webhook updates our rows.</li>
+          <li><B>Refunds:</B> to cancel a sponsorship use Cancel and refund in Sponsorship admin, which refunds every contributor their share. Other refunds go through the Stripe dashboard and the webhook updates our rows.</li>
+          <li><B>Payments admins:</B> the payments_admin role (Admin, Admins) can open Sponsorship admin, release, cancel and refund without full admin.</li>
           <li>Incident steps are in dev-docs/payments-incident-runbook.md.</li>
         </UL>
       </>

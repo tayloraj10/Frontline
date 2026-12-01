@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import StripeTestBanner from "@/components/billing/StripeTestBanner";
 import { PageHeader, PageShell } from "@/components/ui/PageShell";
 import { getSponsorBusinesses } from "@/lib/sponsorBusinesses";
+import { canManageMoney } from "@/lib/adminRoles";
 import SponsorshipsHub from "../SponsorshipsHub";
 import SponsoredMap from "../SponsoredMap";
 
@@ -15,7 +16,7 @@ export default async function SponsorshipAdminPage() {
   } = await supabase.auth.getUser();
   if (!user) redirect("/login");
   const { data: profile } = await supabase.schema("public").from("profiles").select("is_admin").eq("id", user.id).single();
-  if (!profile?.is_admin) redirect("/earn");
+  if (!(await canManageMoney(user.id, !!profile?.is_admin))) redirect("/earn");
   const businesses = await getSponsorBusinesses(supabase, user.id);
   return (
     <PageShell width="wide">

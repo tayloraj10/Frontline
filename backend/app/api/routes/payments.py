@@ -210,9 +210,7 @@ async def stripe_webhook(request: Request, stripe_signature: str | None = Header
     elif event_type == "account.updated":
         await connect_service.sync_account_from_webhook(db, obj, stripe_mode.mode_of(livemode))
     elif event_type == "charge.refunded":
-        payment_intent_id = obj.get("payment_intent")
-        if payment_intent_id:
-            await sponsorships_service.mark_refunded_from_payment_intent(db, payment_intent_id)
+        await sponsorships_service.mark_refunded_from_charge(db, obj)
     elif event_type in ("charge.dispute.created", "transfer.reversed"):
         # A chargeback or a clawed-back payout needs a human: money may already have left.
         from app.services.marketplace import _notify_admins

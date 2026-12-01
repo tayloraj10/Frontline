@@ -8,6 +8,8 @@ import Badge from "@/components/ui/Badge";
 import { Card } from "@/components/ui/Card";
 import { Section } from "@/components/ui/PageShell";
 import AddToSiteButton from "@/components/sponsorships/AddToSiteButton";
+import WhoChippedIn, { type Contributor } from "@/components/sponsorships/WhoChippedIn";
+import RemoveSponsorshipButton from "@/components/sponsorships/RemoveSponsorshipButton";
 import { minBagsSentence, minBagsShort } from "@/lib/sponsoredBags";
 import { describeRule, type PayoutRule } from "../../SponsoredSites";
 
@@ -18,6 +20,7 @@ interface Area {
   payout_rule: PayoutRule;
   remaining_cents: number;
   open_to_additions?: boolean;
+  contributors?: Contributor[];
   is_mine?: boolean;
   early_access?: boolean;
   early_access_until?: string | null;
@@ -123,6 +126,12 @@ export default function AreaDetail({ id, loggedIn }: { id: string; loggedIn: boo
             <AddToSiteButton id={area.id} label={area.area_name ?? "this area"} autoOpen={wantsAdd} successPath={`/earn/areas/${area.id}`} />
           </Section>
         </div>
+      )}
+
+      <WhoChippedIn contributors={area.contributors} />
+
+      {area.is_mine && loggedIn && (
+        <RemoveSponsorshipButton id={area.id} label={area.area_name ?? "this area"} className="mt-4" />
       )}
     </>
   );
