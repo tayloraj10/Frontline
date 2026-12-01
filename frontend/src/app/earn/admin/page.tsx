@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ChevronLeft } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
+import StripeTestBanner from "@/components/billing/StripeTestBanner";
 import { PageHeader, PageShell } from "@/components/ui/PageShell";
 import { getSponsorBusinesses } from "@/lib/sponsorBusinesses";
 import SponsorshipsHub from "../SponsorshipsHub";
@@ -26,6 +27,7 @@ export default async function SponsorshipAdminPage() {
         Earn
       </Link>
       <PageHeader eyebrow="Admin" title="Sponsorship admin" />
+      <StripeTestBanner />
       <SponsoredMap compact />
       <SponsorshipsHub businesses={businesses} currentUserId={user.id} isAdmin open="admin" />
     </PageShell>

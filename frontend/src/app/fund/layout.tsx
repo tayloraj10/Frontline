@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import MarketplaceNav from "@/components/marketplace/MarketplaceNav";
+import StripeTestBanner from "@/components/billing/StripeTestBanner";
 import MoneySupport from "@/components/ui/MoneySupport";
 import { PageShell } from "@/components/ui/PageShell";
 import { viewMarketplace } from "@/lib/marketplace.server";
@@ -11,6 +12,7 @@ export default async function MarketplaceLayout({ children }: { children: ReactN
   await viewMarketplace();
   return (
     <PageShell width="wide">
+      <StripeTestBanner />
       <MarketplaceNav />
       {children}
       <MoneySupport />

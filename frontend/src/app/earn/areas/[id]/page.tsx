@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getPaymentsGate } from "@/lib/gameSettings.server";
 import { rewardsVisible } from "@/lib/paymentsVisibility";
+import StripeTestBanner from "@/components/billing/StripeTestBanner";
 import { PageShell } from "@/components/ui/PageShell";
 import AreaDetail from "./AreaDetail";
 
@@ -22,6 +23,7 @@ export default async function AreaPage({ params }: { params: Promise<{ id: strin
   if (user && !rewardsVisible(gate, !!profile?.is_admin, !!profile?.rewards_beta)) redirect("/");
   return (
     <PageShell>
+      <StripeTestBanner />
       <AreaDetail id={id} loggedIn={!!user} />
     </PageShell>
   );
