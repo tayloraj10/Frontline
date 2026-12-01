@@ -14,11 +14,11 @@ export default function FundMapPanel({ extras }: { extras?: ReactNode }) {
   const [view, setView] = useState<MapView>("all");
   // The two main paths on top; everything else underneath.
   const chips: DoChip[] = [
-    { id: "post", label: "Post a job", color: "emerald", icon: Plus, href: "/fund/post" },
-    { id: "sponsor", label: "Sponsor a cleanup", color: "rose", icon: MapPin, href: "/fund/sponsor" },
+    { id: "post", label: "Post a job", color: "sky", icon: Plus, href: "/fund/post" },
+    { id: "sponsor", label: "Sponsor a cleanup", color: "emerald", icon: MapPin, href: "/fund/sponsor" },
     { id: "crowdfund", label: "Crowdfund", color: "violet", icon: HandCoins, href: "/fund/pools/new" },
-    { id: "cleaners", label: "Browse cleaners", color: "sky", icon: Users, href: "/fund/cleaners" },
-    { id: "bookings", label: "My bookings", color: "amber", icon: ClipboardList, href: "/fund/jobs" },
+    { id: "cleaners", label: "Browse cleaners", color: "rose", icon: Users, href: "/fund/cleaners" },
+    { id: "bookings", label: "My activity", color: "amber", icon: ClipboardList, href: "/fund/jobs" },
   ];
   return (
     <>

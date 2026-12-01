@@ -90,7 +90,7 @@ Also test an area with no events (immediate refund).
 2. Admin P opens Cancel and refund. Preview shows the full amount refundable (the pending payout is not subtracted).
 3. P adds a reason and confirms.
 
-Expect: payout rejected, full refund, A is notified. After P has already reviewed the payout, cancel shows the blocker "already reviewed". There is no sponsor-side remove button for this (not built).
+Expect: payout rejected, full refund, A is notified. After P has already reviewed the payout, cancel shows the blocker "already reviewed". There is no sponsor-side remove for this. Group support is being changed to pay the group directly, with no review step.
 
 ## 7. Pool-born sponsorships
 

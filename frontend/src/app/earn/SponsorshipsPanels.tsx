@@ -76,7 +76,7 @@ export default function SponsorshipsPanels({
         { id: "jobs", label: "Take a job", color: "sky", sub: "Open jobs", icon: Briefcase, onSelect: () => pick("jobs") },
         { id: "sites", label: "Claim a site", color: "emerald", sub: "Sponsored sites", icon: MapPin, onSelect: () => pick("sites") },
         { id: "profile", label: "Cleaner profile", color: "violet", sub: "Photo, payouts", icon: UserRound, href: "/earn/profile" },
-        { id: "mine", label: "My jobs", color: "amber", sub: "Active, past", icon: ClipboardList, href: "/fund/jobs" },
+        { id: "mine", label: "My activity", color: "amber", sub: "Jobs, sponsorships", icon: ClipboardList, href: "/fund/jobs" },
       ]
     : [];
 

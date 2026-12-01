@@ -54,7 +54,7 @@ const STATUS_HELP: [string, string][] = [
   ],
   [
     "Released",
-    "Closed by an admin with Mark released. It only records that decision, it does not send money.",
+    "Closed by an admin with Mark released, which only records that decision and sends no money. Direct gifts to a group also show here as paid to group, because they go straight to the group's account with no review.",
   ],
   [
     "Closing",
@@ -1483,7 +1483,7 @@ export default function SponsorshipsHub({
                     <div className="min-w-0">
                       <p className="text-sm text-zinc-200">
                         <span className="font-semibold">{sponsorLabel}</span>{" "}
-                        sponsored{" "}
+                        {s.model === "group_support" ? "gave" : "sponsored"}{" "}
                         <span className="font-semibold">{targetLabel}</span> for{" "}
                         <span className="font-semibold">
                           {formatAmount(s.amount_cents, s.currency)}
@@ -1537,8 +1537,15 @@ export default function SponsorshipsHub({
                     </div>
                     <div className="flex shrink-0 flex-col items-end gap-2">
                       <Badge variant={STATUS_VARIANT[s.status]}>
-                        {s.status.replace("_", " ")}
+                        {s.model === "group_support" && s.status === "released"
+                          ? "paid to group"
+                          : s.status.replace("_", " ")}
                       </Badge>
+                      {s.model === "group_support" && s.status === "released" && (
+                        <span className="max-w-[10rem] text-right text-[11px] text-zinc-500">
+                          Sent straight to the group&apos;s account
+                        </span>
+                      )}
                       {s.status === "funded" &&
                         (confirmingId === s.id ? (
                           <div className="flex flex-col items-end gap-1.5">

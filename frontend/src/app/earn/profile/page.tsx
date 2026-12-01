@@ -24,7 +24,7 @@ export default async function BecomeCleanerPage() {
         >
           <span className="inline-flex items-center gap-2">
             <ClipboardList className="h-4 w-4" aria-hidden="true" />
-            My jobs
+            My activity
           </span>
           <ChevronRight className="h-4 w-4" aria-hidden="true" />
         </Link>

@@ -25,7 +25,7 @@ export default function PosterJobsCard({ jobs, spent }: { jobs: Job[]; spent: Mo
         <h2 className="text-sm font-bold text-zinc-100">Your posted jobs</h2>
         <Link href="/fund/jobs" className="inline-flex min-h-11 items-center gap-1 text-xs font-semibold text-sky-300">
           <ClipboardList className="h-3.5 w-3.5" aria-hidden="true" />
-          My bookings
+          My activity
           <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
         </Link>
       </div>
@@ -61,7 +61,7 @@ export default function PosterJobsCard({ jobs, spent }: { jobs: Job[]; spent: Mo
           </ul>
           {awaiting.length > 3 && (
             <Link href="/fund/jobs" className="inline-flex min-h-11 items-center text-xs font-semibold text-amber-200 underline-offset-2 hover:underline">
-              See all {awaiting.length} in My bookings
+              See all {awaiting.length} in My activity
             </Link>
           )}
         </div>

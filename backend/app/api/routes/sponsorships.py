@@ -213,6 +213,11 @@ async def list_sponsorships(
     return {"sponsorships": await sponsorships_service.list_sponsorships(db, status)}
 
 
+@router.get("/mine")
+async def my_sponsorships(user: CurrentUser = Depends(require_user), db: AsyncSession = Depends(get_db)):
+    return {"sponsorships": await sponsorships_service.list_my_sponsorships(db, user.id)}
+
+
 @router.post("/{sponsorship_id}/release", dependencies=[Depends(limit_money)])
 async def release_sponsorship(
     sponsorship_id: UUID,
@@ -452,6 +457,11 @@ async def my_claims(user: CurrentUser = Depends(require_user), db: AsyncSession 
     return await sponsored_cleanups.list_my_claims(db, user.id)
 
 
+@router.get("/claims/history")
+async def my_claim_history(user: CurrentUser = Depends(require_user), db: AsyncSession = Depends(get_db)):
+    return {"claims": await sponsored_cleanups.list_my_claim_history(db, user.id)}
+
+
 class MorePhotoRequest(BaseModel):
     kind: Literal["before", "after"]
     photo_url: str = Field(min_length=5, max_length=1000)
@@ -664,6 +674,12 @@ async def _group_admin(group_id: UUID, user: CurrentUser, db: AsyncSession) -> N
 async def group_earning_limit(group_id: UUID, user: CurrentUser = Depends(require_user), db: AsyncSession = Depends(get_db)):
     await _group_admin(group_id, user, db)
     return await earning_limits.group_weekly_status(db, group_id)
+
+
+@router.get("/groups/{group_id}/earnings")
+async def group_earnings(group_id: UUID, user: CurrentUser = Depends(require_user), db: AsyncSession = Depends(get_db)):
+    await _group_admin(group_id, user, db)
+    return await sponsored_cleanups.list_group_earnings(db, group_id)
 
 
 @router.get("/groups/{group_id}/payouts/status")

@@ -1038,6 +1038,36 @@ async def list_my_claims(db: AsyncSession, user_id: UUID) -> list[dict]:
     ]
 
 
+async def list_my_claim_history(db: AsyncSession, user_id: UUID) -> list[dict]:
+    """Every site cleanup the caller has claimed, newest first, with what it earned.
+    Group area events are paid to the group, so they are not here (they belong on the group page)."""
+    rows = (
+        await db.execute(
+            text("""
+                SELECT c.id AS claim_id, c.sponsorship_id, c.status AS claim_status, c.claimed_at,
+                       s.site_label, a.status AS allocation_status, a.amount_cents, a.paid_out_at, a.reject_reason
+                FROM sponsorship_site_claims c
+                JOIN sponsorships s ON s.id = c.sponsorship_id
+                LEFT JOIN LATERAL (
+                    SELECT status, amount_cents, paid_out_at, reject_reason
+                    FROM sponsorship_allocations WHERE claim_id = c.id ORDER BY created_at DESC LIMIT 1
+                ) a ON true
+                WHERE c.user_id = :u
+                ORDER BY c.claimed_at DESC LIMIT 200
+            """),
+            {"u": str(user_id)},
+        )
+    ).mappings().all()
+    return [
+        {"claim_id": str(r["claim_id"]), "sponsorship_id": str(r["sponsorship_id"]), "label": r["site_label"],
+         "claim_status": r["claim_status"], "claimed_at": r["claimed_at"].isoformat(),
+         "allocation_status": r["allocation_status"], "amount_cents": r["amount_cents"],
+         "paid_out_at": r["paid_out_at"].isoformat() if r["paid_out_at"] else None,
+         "reject_reason": r["reject_reason"]}
+        for r in rows
+    ]
+
+
 async def claim_result(db: AsyncSession, sponsorship_id: UUID, user_id: UUID) -> dict | None:
     """The caller's latest finished claim on a site: waiting for review, or what they earned.
     Only shown for two weeks so the page does not carry old news forever."""
@@ -1664,3 +1694,76 @@ async def mark_paid_out(db: AsyncSession, allocation_id: UUID, admin_id: UUID) -
 
 def encode_rule(rule: dict) -> str:
     return json.dumps(rule)
+
+
+async def list_group_earnings(db: AsyncSession, group_id: UUID) -> dict:
+    """What a group has been paid through sponsorships: event/area allocations and direct gifts.
+    Admin-only at the route. Gifts are final on payment, so they count as received."""
+    ev = (
+        await db.execute(
+            text("""
+                SELECT a.id, a.amount_cents, a.status, a.paid_out_at, a.reject_reason, a.created_at,
+                       s.site_label, s.area_name, c.title AS event_title, c.scheduled_start
+                FROM sponsorship_allocations a
+                JOIN sponsorships s ON s.id = a.sponsorship_id
+                LEFT JOIN cleanups c ON c.id = a.cleanup_id
+                WHERE a.group_id = :g
+                ORDER BY a.created_at DESC LIMIT 200
+            """),
+            {"g": str(group_id)},
+        )
+    ).mappings().all()
+    upcoming = (
+        await db.execute(
+            text("""
+                SELECT c.id, c.title, c.scheduled_start, c.created_at, s.site_label, s.area_name
+                FROM cleanups c
+                JOIN sponsorships s ON s.id = c.sponsorship_id
+                WHERE c.group_id = :g AND c.status <> 'cancelled'
+                  AND NOT EXISTS (SELECT 1 FROM sponsorship_allocations a WHERE a.cleanup_id = c.id AND a.group_id = :g)
+                ORDER BY c.scheduled_start DESC NULLS LAST LIMIT 50
+            """),
+            {"g": str(group_id)},
+        )
+    ).mappings().all()
+    gifts = (
+        await db.execute(
+            text("""
+                SELECT s.id, s.amount_cents, s.message, s.created_at,
+                       COALESCE(pr.display_name, pr.username, pb.name, 'Someone') AS giver
+                FROM sponsorships s
+                LEFT JOIN profiles pr ON pr.id = s.sponsor_user_id
+                LEFT JOIN partner_businesses pb ON pb.id = s.sponsor_business_id
+                WHERE s.model = 'group_support' AND s.target_group_id = :g
+                  AND s.status IN ('funded', 'released', 'exhausted')
+                ORDER BY s.created_at DESC LIMIT 200
+            """),
+            {"g": str(group_id)},
+        )
+    ).mappings().all()
+    iso = lambda d: d.isoformat() if d else None
+    events = [
+        {"id": str(r["id"]), "label": r["event_title"] or r["area_name"] or r["site_label"] or "Sponsored area",
+         "amount_cents": r["amount_cents"], "status": r["status"], "created_at": iso(r["created_at"]),
+         "event_at": iso(r["scheduled_start"]), "paid_out_at": iso(r["paid_out_at"]),
+         "reject_reason": r["reject_reason"]}
+        for r in ev
+    ]
+    events += [
+        {"id": str(r["id"]), "label": r["title"] or r["area_name"] or r["site_label"] or "Sponsored area",
+         "amount_cents": None, "status": "upcoming", "created_at": iso(r["created_at"]),
+         "event_at": iso(r["scheduled_start"]), "paid_out_at": None, "reject_reason": None}
+        for r in upcoming
+    ]
+    gift_rows = [
+        {"id": str(r["id"]), "amount_cents": r["amount_cents"], "message": r["message"],
+         "created_at": iso(r["created_at"]), "giver": r["giver"]}
+        for r in gifts
+    ]
+    return {
+        "events": events,
+        "gifts": gift_rows,
+        "received_cents": sum(e["amount_cents"] for e in events if e["status"] == "paid_out")
+        + sum(g["amount_cents"] for g in gift_rows),
+        "pending_cents": sum(e["amount_cents"] for e in events if e["status"] in ("pending_review", "approved")),
+    }
