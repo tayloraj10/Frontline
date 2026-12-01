@@ -6,11 +6,11 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.auth import CurrentUser, optional_user, require_admin, require_user
+from app.core.auth import CurrentUser, optional_user, require_payments_admin, require_user
 from app.core.rate_limit import limit_money, limit_writes
 from app.db.database import get_db
 from app.services import sponsorship_pools as pools
-from app.services.admin_roles import is_site_admin
+from app.services.admin_roles import has_admin_role, is_site_admin
 
 router = APIRouter(prefix="/sponsorship-pools", tags=["sponsorship-pools"])
 
@@ -34,6 +34,9 @@ class CreatePoolRequest(BaseModel):
     area: dict | None = None
     area_name: str | None = None
     days: int | None = None
+    first_cents: int  # the starter's own first contribution; the pool goes live once it is paid
+    success_url: str
+    cancel_url: str
 
 
 class PlanRequest(BaseModel):
@@ -117,9 +120,17 @@ async def create_pool(
             area=payload.area, area_name=payload.area_name, days=payload.days,
             plan_kind=payload.plan_kind, group_id=payload.group_id,
             handoff_note=payload.handoff_note, handoff_date=payload.handoff_date,
+            first_cents=payload.first_cents, success_url=payload.success_url, cancel_url=payload.cancel_url,
         )
     except pools.PoolError as e:
         raise _wrap(e) from e
+
+
+@router.post("/{pool_id}/abandon", dependencies=[Depends(limit_writes)])
+async def abandon_pool(pool_id: UUID, user: CurrentUser = Depends(require_user), db: AsyncSession = Depends(get_db)):
+    """The starter left checkout before paying: the unfunded pool is deleted."""
+    await pools.abandon_pool(db, pool_id, user.id)
+    return {"ok": True}
 
 
 @router.get("/groups")
@@ -155,7 +166,7 @@ async def contribute(
 @router.post("/{pool_id}/cancel", dependencies=[Depends(limit_money)])
 async def cancel(pool_id: UUID, user: CurrentUser = Depends(require_user), db: AsyncSession = Depends(get_db)):
     try:
-        await pools.cancel_pool(db, pool_id, user.id, await is_site_admin(db, user.id))
+        await pools.cancel_pool(db, pool_id, user.id, await has_admin_role(db, user.id, "payments_admin"))
     except pools.PoolError as e:
         raise _wrap(e) from e
     return {"ok": True}
@@ -252,14 +263,14 @@ async def dispute_job(
 @router.post("/{pool_id}/close", dependencies=[Depends(limit_money)])
 async def close_pool(pool_id: UUID, user: CurrentUser = Depends(require_user), db: AsyncSession = Depends(get_db)):
     try:
-        return await pools.close_pool(db, pool_id, user.id, await is_site_admin(db, user.id))
+        return await pools.close_pool(db, pool_id, user.id, await has_admin_role(db, user.id, "payments_admin"))
     except pools.PoolError as e:
         raise _wrap(e) from e
 
 
 @router.post("/{pool_id}/freeze", dependencies=[Depends(limit_money)])
 async def freeze_pool(
-    pool_id: UUID, payload: FreezeRequest, user: CurrentUser = Depends(require_admin), db: AsyncSession = Depends(get_db)
+    pool_id: UUID, payload: FreezeRequest, user: CurrentUser = Depends(require_payments_admin), db: AsyncSession = Depends(get_db)
 ):
     try:
         return await pools.set_frozen(db, pool_id, payload.frozen)

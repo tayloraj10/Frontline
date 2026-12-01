@@ -12,6 +12,7 @@ import {
   Field,
   Note,
   Select,
+  TextArea,
   TextInput,
 } from "@/components/ui/fields";
 import { EmptyState, Section } from "@/components/ui/PageShell";
@@ -25,6 +26,7 @@ import Link from "next/link";
 import { MapPin, Users } from "lucide-react";
 import { useDebouncedValue } from "@/lib/useDebouncedValue";
 import AllocationReview from "./AllocationReview";
+import RemoveSponsorshipButton from "@/components/sponsorships/RemoveSponsorshipButton";
 import DonateCard from "@/components/billing/DonateCard";
 import ServiceFeeBreakdown, {
   maxPaymentMessage,
@@ -55,8 +57,16 @@ const STATUS_HELP: [string, string][] = [
     "Closed by an admin with Mark released. It only records that decision, it does not send money.",
   ],
   [
+    "Closing",
+    "Removed by the sponsor or a payments admin. It is off the map and takes no new claims. Cleanups already underway can finish, then the rest is refunded automatically.",
+  ],
+  [
+    "Cancelled",
+    "Removed, and whatever was left went back to the sponsor and everyone who added money, fee included. Money already paid to cleaners stays paid.",
+  ],
+  [
     "Refunded",
-    "The payment was refunded through Stripe, so the sponsorship is void. This is set automatically.",
+    "The whole payment was refunded from the Stripe dashboard, so the sponsorship is void. This is set automatically.",
   ],
 ];
 
@@ -284,7 +294,9 @@ type SponsorshipStatus =
   | "funded"
   | "released"
   | "refunded"
-  | "exhausted";
+  | "exhausted"
+  | "closing"
+  | "cancelled";
 type TargetMode = "site" | "group_area" | "donate";
 /** "single" is a UI-only shortcut: one flat payout equal to the whole amount. */
 type RuleType = "single" | "flat_per_cleanup" | "per_bag" | "equal_split";
@@ -302,6 +314,11 @@ interface Sponsorship {
   model?: "general" | "site" | "group_area" | "group_support";
   target_group_name?: string | null;
   remaining_cents?: number | null;
+  /** Set on an Add money top-up: the site or area it added to. */
+  topup_of?: string | null;
+  refunded_cents?: number | null;
+  cancelled_at?: string | null;
+  cancel_reason?: string | null;
   site_label?: string | null;
   area_name?: string | null;
   amount_cents: number;
@@ -334,12 +351,72 @@ function formatAmount(cents: number, currency: string): string {
   }).format(cents / 100);
 }
 
+/** Payments admin: refund one Add money top-up's share of what is left, leaving the site live. */
+function TopupRefundButton({ id, onDone }: { id: string; onDone: () => void }) {
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [reason, setReason] = useState("");
+  const go = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/sponsored/${id}/refund-topup`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reason: reason.trim() || null }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Could not refund this top-up");
+      window.dispatchEvent(new Event(SPONSORED_CHANGED_EVENT));
+      onDone();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not refund this top-up");
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (!confirming) {
+    return (
+      <Button variant="destructive" className="mt-2" onClick={() => setConfirming(true)}>
+        Refund top-up
+      </Button>
+    );
+  }
+  return (
+    <div className="mt-2 space-y-2">
+      <p className="text-xs text-zinc-400">
+        Refunds this person&apos;s share of what is left on the site, fee included. The site stays live with the rest.
+      </p>
+      <TextArea
+        rows={2}
+        maxLength={500}
+        placeholder="Reason (optional, shown to the contributor)"
+        aria-label="Reason"
+        value={reason}
+        onChange={(e) => setReason(e.target.value)}
+      />
+      {error && <Note tone="warn">{error}</Note>}
+      <div className="flex gap-2">
+        <Button variant="destructive" loading={busy} onClick={go}>
+          Confirm refund
+        </Button>
+        <Button variant="ghost" onClick={() => setConfirming(false)}>
+          Keep it
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 const STATUS_VARIANT: Record<SponsorshipStatus, BadgeVariant> = {
   pending_funding: "pending",
   funded: "success",
   released: "violet",
   refunded: "error",
   exhausted: "info",
+  closing: "pending",
+  cancelled: "error",
 };
 
 const SPONSOR_STEPS = ["Where", "Payout type", "Amount", "Review"] as const;
@@ -1325,7 +1402,7 @@ export default function SponsorshipsHub({
         >
           <Section
             title="Every sponsorship, all statuses"
-            description="Admin only. Mark released closes a funded sponsorship once its money has gone out. It stays in this list, but leaves the map."
+            description="Payments admins only. Cancel and refund removes a site, area or group sponsorship and refunds what is left to everyone who paid in. Refund top-up returns one Add money payment's share. Mark released only records a decision and moves no money."
             action={
               <div className="w-44">
                 <Select
@@ -1341,6 +1418,8 @@ export default function SponsorshipsHub({
                   <option value="released">Released</option>
                   <option value="refunded">Refunded</option>
                   <option value="exhausted">Exhausted</option>
+                  <option value="closing">Closing</option>
+                  <option value="cancelled">Cancelled</option>
                 </Select>
               </div>
             }
@@ -1424,9 +1503,37 @@ export default function SponsorshipsHub({
                             in pool
                           </p>
                         )}
+                      {s.topup_of && (
+                        <p className="mt-0.5 text-xs text-zinc-500">Add money top-up</p>
+                      )}
+                      {!!s.refunded_cents && (
+                        <p className="mt-0.5 text-xs text-zinc-400">
+                          {formatAmount(s.refunded_cents, s.currency)} refunded
+                        </p>
+                      )}
+                      {s.cancel_reason && (
+                        <p className="mt-0.5 text-xs text-zinc-500">
+                          Reason: {s.cancel_reason}
+                        </p>
+                      )}
                       <p className="mt-0.5 text-[11px] text-zinc-600">
                         {new Date(s.created_at).toLocaleString()}
                       </p>
+                      {s.status === "funded" &&
+                        !s.topup_of &&
+                        s.model &&
+                        s.model !== "general" && (
+                          <RemoveSponsorshipButton
+                            id={s.id}
+                            label={targetLabel}
+                            admin
+                            className="mt-2"
+                            onDone={() => refreshList()}
+                          />
+                        )}
+                      {s.status === "funded" && s.topup_of && (
+                        <TopupRefundButton id={s.id} onDone={() => refreshList()} />
+                      )}
                     </div>
                     <div className="flex shrink-0 flex-col items-end gap-2">
                       <Badge variant={STATUS_VARIANT[s.status]}>

@@ -3,8 +3,9 @@ import { authHeader } from "@/lib/fastapiAuth";
 import { createClient } from "@/lib/supabase/server";
 import { requireAdminOrPaymentsEnabled } from "@/lib/paymentsAuth";
 import { getSponsorBusinesses } from "@/lib/sponsorBusinesses";
+import { canManageMoney } from "@/lib/adminRoles";
 
-async function requireSiteAdmin() {
+async function requireMoneyAdmin() {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return { error: NextResponse.json({ detail: "Not authenticated" }, { status: 401 }) };
@@ -15,13 +16,15 @@ async function requireSiteAdmin() {
     .select("is_admin")
     .eq("id", user.id)
     .single();
-  if (!profile?.is_admin) return { error: NextResponse.json({ detail: "Forbidden" }, { status: 403 }) };
+  if (!(await canManageMoney(user.id, !!profile?.is_admin))) {
+    return { error: NextResponse.json({ detail: "Forbidden" }, { status: 403 }) };
+  }
 
   return { userId: user.id as string };
 }
 
 export async function GET(request: NextRequest) {
-  const auth = await requireSiteAdmin();
+  const auth = await requireMoneyAdmin();
   if (auth.error) return auth.error;
 
   const authz = await authHeader();

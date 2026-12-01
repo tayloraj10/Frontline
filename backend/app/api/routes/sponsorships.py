@@ -9,10 +9,12 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.rate_limit import limit_money, limit_writes
-from app.core.auth import CurrentUser, optional_user, require_admin, require_user
+from app.core.auth import CurrentUser, optional_user, require_payments_admin, require_user
 from app.db.database import get_db
 from app.services import connect, earn_payouts, earning_limits, sponsored_cleanups
+from app.services import sponsorship_cancel
 from app.services import sponsorships as sponsorships_service
+from app.services.admin_roles import has_admin_role
 from app.services.game_settings import MIN_SMALL_PAYMENT_CENTS, max_payment_cents, min_payment_cents, platform_fee_percent
 
 router = APIRouter(prefix="/sponsorships", tags=["sponsorships"])
@@ -205,7 +207,7 @@ async def top_up_sponsorship(
 @router.get("")
 async def list_sponsorships(
     status: str | None = None,
-    user: CurrentUser = Depends(require_admin),
+    user: CurrentUser = Depends(require_payments_admin),
     db: AsyncSession = Depends(get_db),
 ):
     return {"sponsorships": await sponsorships_service.list_sponsorships(db, status)}
@@ -214,13 +216,62 @@ async def list_sponsorships(
 @router.post("/{sponsorship_id}/release", dependencies=[Depends(limit_money)])
 async def release_sponsorship(
     sponsorship_id: UUID,
-    user: CurrentUser = Depends(require_admin),
+    user: CurrentUser = Depends(require_payments_admin),
     db: AsyncSession = Depends(get_db),
 ):
     ok = await sponsorships_service.release_sponsorship(db, sponsorship_id, user.id)
     if not ok:
         raise HTTPException(404, "Sponsorship not found or not in 'funded' status.")
     return {"released": True}
+
+
+class CancelRequest(BaseModel):
+    reason: str | None = Field(default=None, max_length=500)
+
+
+@router.get("/{sponsorship_id}/cancel-preview")
+async def cancel_preview(
+    sponsorship_id: UUID,
+    user: CurrentUser = Depends(require_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """What removing this sponsorship would refund, to whom, and anything blocking it."""
+    try:
+        return await sponsorship_cancel.cancel_preview(
+            db, sponsorship_id, user.id, await has_admin_role(db, user.id, "payments_admin")
+        )
+    except sponsorship_cancel.CancelError as e:
+        raise HTTPException(e.status_code, e.detail) from e
+
+
+@router.post("/{sponsorship_id}/cancel", dependencies=[Depends(limit_money)])
+async def cancel_sponsorship(
+    sponsorship_id: UUID,
+    payload: CancelRequest,
+    user: CurrentUser = Depends(require_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Sponsor or payments admin: remove it. Refunds what is left now, or once in-flight work ends."""
+    try:
+        return await sponsorship_cancel.cancel_sponsorship(
+            db, sponsorship_id, user.id, await has_admin_role(db, user.id, "payments_admin"), payload.reason
+        )
+    except sponsorship_cancel.CancelError as e:
+        raise HTTPException(e.status_code, e.detail) from e
+
+
+@router.post("/{sponsorship_id}/refund-topup", dependencies=[Depends(limit_money)])
+async def refund_topup(
+    sponsorship_id: UUID,
+    payload: CancelRequest,
+    user: CurrentUser = Depends(require_payments_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Payments admin: refund one Add money top-up's share of what is left."""
+    try:
+        return await sponsorship_cancel.refund_topup(db, sponsorship_id, user.id, payload.reason)
+    except sponsorship_cancel.CancelError as e:
+        raise HTTPException(e.status_code, e.detail) from e
 
 
 def _raise(e: sponsored_cleanups.SponsoredError):
@@ -455,7 +506,7 @@ async def site_claim_track(
 @router.get("/claims/{claim_id}/track")
 async def site_claim_route(
     claim_id: UUID,
-    user: CurrentUser = Depends(require_admin),
+    user: CurrentUser = Depends(require_payments_admin),
     db: AsyncSession = Depends(get_db),
 ):
     return await sponsored_cleanups.get_claim_track(db, claim_id)
@@ -517,7 +568,7 @@ async def site_release(
 @router.get("/allocations")
 async def list_allocations(
     status: str | None = None,
-    user: CurrentUser = Depends(require_admin),
+    user: CurrentUser = Depends(require_payments_admin),
     db: AsyncSession = Depends(get_db),
 ):
     return {"allocations": await sponsored_cleanups.list_allocations(db, status)}
@@ -532,7 +583,7 @@ class ReviewAllocationRequest(BaseModel):
 async def review_allocation(
     allocation_id: UUID,
     payload: ReviewAllocationRequest,
-    user: CurrentUser = Depends(require_admin),
+    user: CurrentUser = Depends(require_payments_admin),
     db: AsyncSession = Depends(get_db),
 ):
     try:
@@ -546,7 +597,7 @@ async def review_allocation(
 @router.post("/allocations/{allocation_id}/paid-out", dependencies=[Depends(limit_money)])
 async def mark_paid_out(
     allocation_id: UUID,
-    user: CurrentUser = Depends(require_admin),
+    user: CurrentUser = Depends(require_payments_admin),
     db: AsyncSession = Depends(get_db),
 ):
     try:
@@ -558,7 +609,7 @@ async def mark_paid_out(
 @router.post("/allocations/{allocation_id}/pay", dependencies=[Depends(limit_money)])
 async def pay_allocation(
     allocation_id: UUID,
-    user: CurrentUser = Depends(require_admin),
+    user: CurrentUser = Depends(require_payments_admin),
     db: AsyncSession = Depends(get_db),
 ):
     """Retry the Stripe transfer for an approved allocation (e.g. after the recipient finishes setup)."""

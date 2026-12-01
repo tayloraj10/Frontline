@@ -239,18 +239,54 @@ async def build_area_geometry(db: AsyncSession, area: dict) -> tuple[str, str, s
 # ---------------------------------------------------------------------------
 
 
+async def list_contributors(db: AsyncSession, ids: list) -> dict[str, list[dict]]:
+    """Who put money into each sponsorship: the original sponsor plus everyone who used Add money,
+    one row per person with their paid total, biggest first. Refunded and unpaid rows are left out."""
+    if not ids:
+        return {}
+    rows = (
+        await db.execute(
+            text("""
+                SELECT COALESCE(s.topup_of, s.id) AS parent_id,
+                       COALESCE(s.sponsor_user_id::text, s.sponsor_business_id::text) AS who,
+                       COALESCE(max(pr.display_name), max(pr.username), max(pb.name), 'Someone') AS name,
+                       max(pr.avatar_url) AS avatar_url,
+                       SUM(s.amount_cents)::int AS amount_cents,
+                       bool_or(s.topup_of IS NULL) AS is_sponsor
+                FROM sponsorships s
+                LEFT JOIN profiles pr ON pr.id = s.sponsor_user_id
+                LEFT JOIN partner_businesses pb ON pb.id = s.sponsor_business_id
+                WHERE COALESCE(s.topup_of, s.id) = ANY(CAST(:ids AS uuid[]))
+                  AND s.status IN ('funded', 'released', 'exhausted', 'closing')
+                GROUP BY COALESCE(s.topup_of, s.id), COALESCE(s.sponsor_user_id::text, s.sponsor_business_id::text)
+                ORDER BY SUM(s.amount_cents) DESC
+            """),
+            {"ids": [str(i) for i in ids]},
+        )
+    ).mappings().all()
+    out: dict[str, list[dict]] = {}
+    for r in rows:
+        out.setdefault(str(r["parent_id"]), []).append(
+            {"name": r["name"], "avatar_url": r["avatar_url"], "amount_cents": r["amount_cents"], "is_sponsor": r["is_sponsor"]}
+        )
+    return out
+
+
 async def list_sites(db: AsyncSession, user_id: UUID | None = None) -> list[dict]:
     """Funded site pools with money left. 'claimed_by_me' lets the UI show a resume state;
     'available' is false while someone else holds a live claim."""
     await _expire_all_stale(db)
     await db.commit()
+    from app.services.sponsorship_cancel import sweep_closing
+
+    await sweep_closing(db)
     early_hours = await _early_hours(db)
     fallback_radius = (await get_game_settings(db)).get("sponsored_claim_proximity_meters", 152.0)
     viewer_plus = bool(user_id and await payments_service.has_premium(db, "user", user_id))
     rows = (
         await db.execute(
             text(f"""
-                SELECT s.id, s.site_label, s.message, s.payout_rule, s.remaining_cents,
+                SELECT s.id, s.site_label, s.message, s.payout_rule, s.remaining_cents, s.status,
                        s.cap_per_user_cents, s.site_radius_meters, s.open_to_additions,
                        {_VISIBILITY_COLS},
                        ST_Y(s.site_location::geometry) AS latitude,
@@ -268,7 +304,8 @@ async def list_sites(db: AsyncSession, user_id: UUID | None = None) -> list[dict
                 FROM sponsorships s
                 LEFT JOIN sponsorship_site_claims cl
                   ON cl.sponsorship_id = s.id AND cl.status IN ('claimed', 'in_progress')
-                WHERE s.model = 'site' AND s.status = 'funded' AND s.remaining_cents > 0
+                WHERE s.model = 'site' AND s.remaining_cents > 0
+                  AND (s.status = 'funded' OR (s.status = 'closing' AND cl.user_id = :uid))
                   AND s.topup_of IS NULL AND s.livemode = {stripe_mode.livemode_sql()}
                 ORDER BY s.created_at DESC
                 LIMIT 200
@@ -300,6 +337,7 @@ async def list_sites(db: AsyncSession, user_id: UUID | None = None) -> list[dict
     claim_photos = await list_claim_photos(
         db, [str(r["claim_id"]) for r in rows if r["claim_id"] and user_id and str(r["claim_user_id"]) == str(user_id)]
     )
+    contributors = await list_contributors(db, [r["id"] for r in rows])
     out = []
     for r in rows:
         mine = bool(user_id and r["claim_user_id"] and str(r["claim_user_id"]) == str(user_id))
@@ -312,8 +350,10 @@ async def list_sites(db: AsyncSession, user_id: UUID | None = None) -> list[dict
                 "message": r["message"],
                 "payout_rule": r["payout_rule"],
                 "remaining_cents": r["remaining_cents"],
+                "contributors": contributors.get(str(r["id"]), []),
                 "cap_per_user_cents": r["cap_per_user_cents"],
-                "open_to_additions": r["open_to_additions"],
+                "open_to_additions": r["open_to_additions"] and r["status"] == "funded",
+                "closing": r["status"] == "closing",
                 "retake_at": frozen.get(str(r["id"])),
                 "retake_reason": "done" if str(r["id"]) in frozen_done else "gave_up",
                 "radius_meters": max(r["site_radius_meters"] or 0, fallback_radius),
@@ -509,6 +549,7 @@ async def list_group_areas(
              "gid": str(group_id) if group_id else None},
         )
     ).mappings().all()
+    contributors = await list_contributors(db, [r["id"] for r in rows])
     out = []
     for r in rows:
         if not _is_visible(r, bool(r["is_mine"])):
@@ -526,6 +567,7 @@ async def list_group_areas(
                 "payout_rule": r["payout_rule"],
                 "remaining_cents": r["remaining_cents"],
                 "available_cents": available,
+                "contributors": contributors.get(str(r["id"]), []),
                 "is_mine": bool(r["is_mine"]),
                 **_early_fields(r["public_at"], r["early_from"], group_plus),
             }
@@ -556,7 +598,9 @@ async def _expire_all_stale(db: AsyncSession) -> None:
         return
     await db.commit()
     from app.services.marketplace import _notify_safe
+    from app.services.sponsorship_cancel import sweep_closing
 
+    await sweep_closing(db, only=list({str(r.sponsorship_id) for r in expired}))
     wait_h = await retake_wait_hours(db)
     for row in expired:
         await _notify_safe(
@@ -674,7 +718,7 @@ async def _pool_available_cents(
                     SELECT SUM(a.amount_cents) FROM sponsorship_allocations a
                     WHERE a.sponsorship_id = s.id AND a.status = 'pending_review'
                 ), 0) AS available
-                FROM sponsorships s WHERE s.id = :id AND s.status = 'funded'
+                FROM sponsorships s WHERE s.id = :id AND s.status IN ('funded', 'closing')
             """),
             {"id": str(sponsorship_id)},
         )
@@ -1211,6 +1255,10 @@ async def submit_after_photo(
             db, "earn_review_needed", "Cleanup waiting for review",
             f"A sponsored cleanup for ${amount / 100:.2f} needs review.", "/earn", email=False,
         )
+    else:
+        from app.services.sponsorship_cancel import sweep_closing
+
+        await sweep_closing(db, only=[str(sponsorship_id)])
     return {
         "status": "submitted",
         "allocation_id": str(allocation_id) if allocation_id else None,
@@ -1336,10 +1384,15 @@ async def queue_group_allocation(db: AsyncSession, cleanup_id: UUID, attendee_co
 
     pool = (
         await db.execute(
-            text("SELECT payout_rule FROM sponsorships WHERE id = :id AND model = 'group_area'"),
-            {"id": str(ev.sponsorship_id)},
+            text("""
+                SELECT payout_rule, status FROM sponsorships
+                WHERE id = :id AND model = 'group_area'
+                  AND (status = 'funded' OR (status = 'closing' AND :had_pending))
+            """),
+            {"id": str(ev.sponsorship_id), "had_pending": existing is not None},
         )
     ).fetchone()
+    # A removed (closing) area only pays events already waiting for review, never one finished after removal.
     if pool is None:
         return None
     rule = pool.payout_rule
@@ -1348,7 +1401,11 @@ async def queue_group_allocation(db: AsyncSession, cleanup_id: UUID, attendee_co
     amount = _rule_amount(rule, int(ev.bags))
     if rule["type"] == "equal_split":
         amount *= max(0, attendee_count)
-    amount = min(amount, await _pool_available_cents(db, ev.sponsorship_id, ev.group_id, include_holds=True))
+    # Upcoming events on a closing area will never be paid, so they no longer hold money back.
+    amount = min(
+        amount,
+        await _pool_available_cents(db, ev.sponsorship_id, ev.group_id, include_holds=pool.status == "funded"),
+    )
 
     # A sponsor cannot pay themselves through a group they created.
     self_paid = (
@@ -1391,6 +1448,9 @@ async def release_claim(db: AsyncSession, sponsorship_id: UUID, user_id: UUID) -
     await db.commit()
     if row is None:
         raise SponsoredError(409, "You don't have an active claim on this site")
+    from app.services.sponsorship_cancel import sweep_closing
+
+    await sweep_closing(db, only=[str(sponsorship_id)])
     return {"status": "released"}
 
 
@@ -1535,6 +1595,9 @@ async def review_allocation(
             db, allocation_id, "earn_rejected", "Reward not approved",
             reject_reason or "Your cleanup did not pass review.",
         )
+        from app.services.sponsorship_cancel import sweep_closing
+
+        await sweep_closing(db, only=[str(alloc.sponsorship_id)])
         return {"status": "rejected"}
 
     pool = (
@@ -1562,7 +1625,7 @@ async def review_allocation(
         text("""
             UPDATE sponsorships
             SET remaining_cents = remaining_cents - :amount,
-                status = CASE WHEN remaining_cents - :amount <= 0 THEN 'exhausted' ELSE status END
+                status = CASE WHEN remaining_cents - :amount <= 0 AND status = 'funded' THEN 'exhausted' ELSE status END
             WHERE id = :id
         """),
         {"id": str(alloc.sponsorship_id), "amount": alloc.amount_cents},
@@ -1573,6 +1636,9 @@ async def review_allocation(
     await _tell_recipient(db, allocation_id, "earn_approved", "Reward approved", "Your cleanup was approved.")
     await _tell_sponsor_of_cleanup(db, alloc.sponsorship_id, alloc.amount_cents)
     paid = await earn_payouts.pay_allocation(db, allocation_id)
+    from app.services.sponsorship_cancel import sweep_closing
+
+    await sweep_closing(db, only=[str(alloc.sponsorship_id)])
     return {"status": paid["status"] if paid["status"] == "paid_out" else "approved", "payout": paid["status"]}
 
 

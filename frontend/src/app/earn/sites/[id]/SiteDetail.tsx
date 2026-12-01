@@ -12,6 +12,8 @@ import { Note, TextInput } from "@/components/ui/fields";
 import { Section } from "@/components/ui/PageShell";
 import ShareButton from "@/components/ShareButton";
 import AddToSiteButton from "@/components/sponsorships/AddToSiteButton";
+import WhoChippedIn, { type Contributor } from "@/components/sponsorships/WhoChippedIn";
+import RemoveSponsorshipButton from "@/components/sponsorships/RemoveSponsorshipButton";
 import { claimRangeNote } from "@/components/map/useSponsoredMapLayer";
 import MinBagsNote from "@/components/sponsorships/MinBagsNote";
 import FieldAppNotice from "@/components/marketplace/FieldAppNotice";
@@ -53,6 +55,9 @@ interface Site {
   payout_rule: PayoutRule;
   remaining_cents: number;
   open_to_additions?: boolean;
+  contributors?: Contributor[];
+  /** The sponsor removed it. Only a claimant still sees it, to finish their cleanup. */
+  closing?: boolean;
   radius_meters: number | null;
   latitude: number;
   longitude: number;
@@ -537,6 +542,11 @@ export default function SiteDetail({ id, loggedIn }: { id: string; loggedIn: boo
             This is your sponsored site.
           </p>
         )}
+        {site.closing && (
+          <p className="rounded-xl bg-zinc-800 px-3 py-2 text-sm text-zinc-300 ring-1 ring-inset ring-zinc-700">
+            The sponsor removed this site. You can still finish your cleanup and get paid. It is gone from the map for everyone else.
+          </p>
+        )}
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <h1 className="text-xl font-extrabold text-zinc-100">{site.label}</h1>
@@ -620,6 +630,10 @@ export default function SiteDetail({ id, loggedIn }: { id: string; loggedIn: boo
           </Section>
         </div>
       )}
+
+      <WhoChippedIn contributors={site.contributors} />
+
+      {site.is_mine && loggedIn && !site.closing && <RemoveSponsorshipButton id={site.id} label={site.label} className="mb-4" />}
     </>
   );
 }

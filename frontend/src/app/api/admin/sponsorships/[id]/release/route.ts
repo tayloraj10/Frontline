@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { authHeader } from "@/lib/fastapiAuth";
 import { createClient } from "@/lib/supabase/server";
+import { canManageMoney } from "@/lib/adminRoles";
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -14,7 +15,9 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     .select("is_admin")
     .eq("id", user.id)
     .single();
-  if (!profile?.is_admin) return NextResponse.json({ detail: "Forbidden" }, { status: 403 });
+  if (!(await canManageMoney(user.id, !!profile?.is_admin))) {
+    return NextResponse.json({ detail: "Forbidden" }, { status: 403 });
+  }
 
   const authz = await authHeader();
   if (!authz) return NextResponse.json({ detail: "Not authenticated" }, { status: 401 });

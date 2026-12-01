@@ -3,12 +3,13 @@ import { authHeader } from "@/lib/fastapiAuth";
 import { requireAdminOrPaymentsEnabled } from "@/lib/paymentsAuth";
 import { createClient } from "@/lib/supabase/server";
 import { getPaymentsGate } from "@/lib/gameSettings.server";
+import { canManageMoney } from "@/lib/adminRoles";
 
 /**
  * One allowlisted proxy for the sponsored-cleanup endpoints (payments v2). The caller's
  * identity always comes from the session, never the request body, then the request is
  * forwarded to FastAPI with the admin secret. Payments visibility gates every route;
- * the allocation review and payout routes additionally require a site admin.
+ * the allocation review, payout and top-up refund routes additionally require a site admin or a payments admin.
  */
 
 const UUID = "[0-9a-f-]{36}";
@@ -24,6 +25,7 @@ const USER_GET = [
   /^payouts\/status$/,
   new RegExp(`^groups/${UUID}/payouts/status$`),
   new RegExp(`^groups/${UUID}/earning-limit$`),
+  new RegExp(`^${UUID}/cancel-preview$`),
 ];
 const USER_POST = [
   /^payouts\/onboard$/,
@@ -34,6 +36,7 @@ const USER_POST = [
   new RegExp(`^${UUID}/claim/(before-photo|after-photo|release|extend)$`),
   new RegExp(`^${UUID}/claim/photos$`),
   new RegExp(`^${UUID}/claim/track$`),
+  new RegExp(`^${UUID}/cancel$`),
 ];
 const USER_DELETE = [new RegExp(`^${UUID}/claim/photos/${UUID}$`)];
 const ADMIN_GET = [/^allocations$/, new RegExp(`^claims/${UUID}/track$`)];
@@ -41,6 +44,7 @@ const ADMIN_POST = [
   new RegExp(`^allocations/${UUID}/review$`),
   new RegExp(`^allocations/${UUID}/paid-out$`),
   new RegExp(`^allocations/${UUID}/pay$`),
+  new RegExp(`^${UUID}/refund-topup$`),
 ];
 
 /** Browse-only reads that logged-out visitors may make once payments are live for everyone. */
@@ -80,7 +84,7 @@ async function forward(
 
   const auth = await requireAdminOrPaymentsEnabled({ rewards: true });
   if (auth.error) return auth.error;
-  if (isAdminRoute && !auth.isSiteAdmin) {
+  if (isAdminRoute && !(await canManageMoney(auth.userId, auth.isSiteAdmin))) {
     return NextResponse.json({ detail: "Forbidden" }, { status: 403 });
   }
 

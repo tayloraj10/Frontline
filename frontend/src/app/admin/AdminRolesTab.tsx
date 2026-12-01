@@ -12,6 +12,7 @@ const ROLE_OPTIONS: { value: AdminRole; label: string; description: string }[] =
   { value: "group_approver", label: "Group approver", description: "Can approve/reject group applications" },
   { value: "business_approver", label: "Business approver", description: "Can approve/reject partner business applications" },
   { value: "event_manager", label: "Event manager", description: "Can create and manage Team Events" },
+  { value: "payments_admin", label: "Payments admin", description: "Can review payouts, release, cancel and refund sponsorships" },
 ];
 
 const inputCls = "min-h-11 bg-zinc-950 border border-zinc-800 rounded-lg px-3 py-2 text-zinc-100 text-sm focus:outline-none focus:border-emerald-600 transition-colors duration-150";

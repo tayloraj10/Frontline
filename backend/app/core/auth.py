@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.db.database import get_db
-from app.services.admin_roles import is_site_admin
+from app.services.admin_roles import has_admin_role, is_site_admin
 
 JWKS_TTL_S = 600
 JWKS_MIN_REFETCH_S = 30
@@ -116,6 +116,15 @@ async def require_admin(
     if not await is_site_admin(db, user.id):
         raise HTTPException(403, "Admin only.")
     return user.model_copy(update={"is_admin": True})
+
+
+async def require_payments_admin(
+    user: CurrentUser = Depends(require_user), db: AsyncSession = Depends(get_db)
+) -> CurrentUser:
+    """Money operations: a full site admin, or a user holding the payments_admin scoped role."""
+    if not await has_admin_role(db, user.id, "payments_admin"):
+        raise HTTPException(403, "Payments admin only.")
+    return user
 
 
 async def require_service(x_admin_api_secret: str | None = Header(default=None)) -> None:

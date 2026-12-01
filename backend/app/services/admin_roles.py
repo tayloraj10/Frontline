@@ -3,7 +3,7 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-ADMIN_ROLES = ("group_approver", "business_approver", "event_manager")
+ADMIN_ROLES = ("group_approver", "business_approver", "event_manager", "payments_admin")
 
 
 async def has_admin_role(db: AsyncSession, user_id: UUID, role: str) -> bool:
