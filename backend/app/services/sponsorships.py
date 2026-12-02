@@ -453,7 +453,7 @@ async def list_my_sponsorships(db: AsyncSession, user_id: UUID) -> list[dict]:
     Unpaid checkouts are left out. Add money top-ups carry the label of the site they went to."""
     rows = (
         await db.execute(
-            text("""
+            text(f"""
                 SELECT s.id, s.model, s.target_type, s.status, s.amount_cents, s.remaining_cents,
                        s.refunded_cents, s.created_at, s.cancelled_at, s.topup_of,
                        COALESCE(s.site_label, p.site_label) AS site_label,
@@ -504,7 +504,7 @@ async def create_topup_checkout_session(
         raise ValueError(max_payment_message(max_cents, "addition"))
     parent = (
         await db.execute(
-            text(f"""
+            text("""
                 SELECT id, model, target_type, status, open_to_additions, topup_of,
                        site_label, site_radius_meters, area_name, area_source,
                        ST_AsEWKT(area_geometry) AS area_wkt,
