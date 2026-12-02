@@ -1893,6 +1893,7 @@ async def admin_overview(db: AsyncSession) -> dict:
                           count(*) AS messages, max(m.created_at) AS last_at
                    FROM marketplace_messages m JOIN marketplace_jobs j ON j.id = m.job_id
                    JOIN profiles cu ON cu.id = j.customer_id LEFT JOIN profiles cl ON cl.id = j.cleaner_id
+                   WHERE j.livemode = {stripe_mode.livemode_sql()}
                    GROUP BY j.id, j.title, cu.username, cl.username ORDER BY max(m.created_at) DESC LIMIT 30"""
             )
         )
@@ -1912,7 +1913,6 @@ async def admin_overview(db: AsyncSession) -> dict:
     ).mappings().all()
     track_review = (
         await db.execute(
-                   WHERE j.livemode = {stripe_mode.livemode_sql()}
             text(
                 f"""SELECT j.id, j.title, j.status, j.started_at, j.completed_at, j.track_flag_reason,
                           cl.username AS cleaner_username,
