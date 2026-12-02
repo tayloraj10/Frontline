@@ -5,6 +5,7 @@ import { paymentsVisible } from "@/lib/paymentsVisibility";
 import BackButton from "@/components/ui/BackButton";
 import GroupStatsView from "./GroupStatsView";
 import type { Database } from "@/types/database";
+import { canManageMoney } from "@/lib/adminRoles";
 
 type Group = Database["public"]["Tables"]["groups"]["Row"];
 
@@ -41,7 +42,7 @@ export default async function GroupStatsPage({ params }: Props) {
 
   const isAdmin = memberRow?.role === "admin";
   const isSiteAdmin = !!siteAdminCheck?.is_admin;
-  const canSeePayments = paymentsVisible(paymentsGate, isSiteAdmin);
+  const canSeePayments = paymentsVisible(paymentsGate, user ? await canManageMoney(user.id, isSiteAdmin) : false);
 
   const fastapiUrl = process.env.NEXT_PUBLIC_FASTAPI_URL ?? "http://localhost:8000";
 

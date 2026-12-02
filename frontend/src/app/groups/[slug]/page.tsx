@@ -25,6 +25,7 @@ import GroupSponsorCard from "@/components/billing/GroupSponsorCard";
 import { getPlusEntitlement } from "@/lib/plus.server";
 import { PageShell } from "@/components/ui/PageShell";
 import type { Database } from "@/types/database";
+import { canManageMoney } from "@/lib/adminRoles";
 
 type Group = Database["public"]["Tables"]["groups"]["Row"];
 type GroupMember = Database["public"]["Tables"]["group_members"]["Row"];
@@ -134,8 +135,9 @@ export default async function GroupProfilePage({ params }: Props) {
     getPaymentsGate(),
   ]);
   const isSiteAdmin = !!siteAdminCheck?.is_admin;
-  const showPayoutBanner = isAdmin && rewardsVisible(paymentsGate, isSiteAdmin, Boolean(siteAdminCheck?.rewards_beta));
-  const isPlusGroup = paymentsVisible(paymentsGate, isSiteAdmin) ? (await getPlusEntitlement("group", group.id)).has_premium : false;
+  const staff = isAdmin && user ? await canManageMoney(user.id, isSiteAdmin) : isSiteAdmin;
+  const showPayoutBanner = isAdmin && rewardsVisible(paymentsGate, staff, Boolean(siteAdminCheck?.rewards_beta));
+  const isPlusGroup = paymentsVisible(paymentsGate, staff) ? (await getPlusEntitlement("group", group.id)).has_premium : false;
 
   const { data: groupTeamEventsData } = await supabase
     .from("team_event_group_participants")

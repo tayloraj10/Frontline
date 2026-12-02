@@ -16,6 +16,7 @@ import { EmptyState, PageHeader, PageShell, Section } from "@/components/ui/Page
 import StatTile from "@/components/ui/StatTile";
 import type { MoneySummary } from "@/lib/marketplace";
 import { mkFetch } from "@/lib/marketplace.server";
+import { canManageMoney } from "@/lib/adminRoles";
 
 export const metadata = { title: "Impact and funding - Frontline" };
 
@@ -65,7 +66,8 @@ export default async function ImpactPage({ searchParams }: { searchParams: Promi
     supabase.schema("public").from("profiles").select("is_admin, rewards_beta").eq("id", user.id).single(),
     getPaymentsGate(),
   ]);
-  if (!rewardsVisible(paymentsGate, !!profile?.is_admin, !!profile?.rewards_beta)) redirect("/");
+  const staff = await canManageMoney(user.id, !!profile?.is_admin);
+  if (!rewardsVisible(paymentsGate, staff, !!profile?.rewards_beta)) redirect("/");
 
   const summary = youTab ? null : await loadSummary();
 

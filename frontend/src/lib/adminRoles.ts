@@ -1,3 +1,6 @@
+import { cache } from "react";
+import { createClient } from "@/lib/supabase/server";
+
 export type AdminRole = "group_approver" | "business_approver" | "event_manager" | "payments_admin";
 
 export async function getOwnAdminRoles(userId: string): Promise<AdminRole[]> {
@@ -10,12 +13,27 @@ export async function getOwnAdminRoles(userId: string): Promise<AdminRole[]> {
   return data.roles as AdminRole[];
 }
 
-/** Site admins and payments admins can review payouts, release, cancel and refund sponsorships. Server only. */
-export async function canManageMoney(userId: string, isSiteAdmin: boolean): Promise<boolean> {
-  if (isSiteAdmin) return true;
+/**
+ * Does this user hold the payments_admin role? Reads their own row (RLS allows it), cached per
+ * request so the layout and the page share one lookup. Fails closed.
+ */
+export const hasPaymentsAdminRole = cache(async (userId: string): Promise<boolean> => {
   try {
-    return (await getOwnAdminRoles(userId)).includes("payments_admin");
+    const supabase = await createClient();
+    const { data } = await supabase
+      .schema("public")
+      .from("admin_roles")
+      .select("role")
+      .eq("user_id", userId)
+      .eq("role", "payments_admin")
+      .maybeSingle();
+    return !!data;
   } catch {
     return false;
   }
+});
+
+/** Site admins and payments admins can review payouts, release, cancel and refund sponsorships. Server only. */
+export async function canManageMoney(userId: string, isSiteAdmin: boolean): Promise<boolean> {
+  return isSiteAdmin || (await hasPaymentsAdminRole(userId));
 }

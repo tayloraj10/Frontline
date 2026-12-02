@@ -38,7 +38,8 @@ export default async function SponsorshipsPage() {
   const isAdmin = !!profile?.is_admin;
   // Logged-out visitors can look around once payments are live for everyone; actions stay locked.
   if (!user && !(paymentsGate.preview && paymentsGate.enabled)) redirect("/login");
-  if (user && !rewardsVisible(paymentsGate, isAdmin, !!profile?.rewards_beta)) redirect("/");
+  const staff = user ? await canManageMoney(user.id, isAdmin) : false;
+  if (user && !rewardsVisible(paymentsGate, staff, !!profile?.rewards_beta)) redirect("/");
 
   const [businessOptions, { allowed: hireOn }, moneyAdmin] = await Promise.all([
     user ? getSponsorBusinesses(supabase, user.id) : Promise.resolve([]),
