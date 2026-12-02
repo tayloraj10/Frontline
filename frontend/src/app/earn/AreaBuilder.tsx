@@ -162,6 +162,18 @@ export default function AreaBuilder({
   const sqm = value.vertices.length >= 3 ? polygonAreaSqm(value.vertices) : 0;
   const sizeBar = Math.min(100, (sqm / lim.maxAreaSqm) * 100);
 
+  const nameField = (
+    <Field label="Area name" optional={value.kind === "geo_units"}>
+      <TextInput
+        type="text"
+        maxLength={80}
+        placeholder={value.kind === "geo_units" ? "Defaults to the boundary names" : "Riverside park cleanup zone"}
+        value={value.name}
+        onChange={(e) => set({ name: e.target.value })}
+      />
+    </Field>
+  );
+
   return (
     <div className="space-y-3">
       <ChoiceChips
@@ -180,7 +192,9 @@ export default function AreaBuilder({
 
       {value.kind === "geo_units" && (
         <div className="space-y-2">
-          <Field label="Pick on the map" hint="Tap a boundary to add it, tap again to remove it. Chosen ones turn green.">
+          {/* Not a Field: Field renders a <label>, and a click on the map inside a label gets forwarded to the first control (the type dropdown). */}
+          <div className="flex flex-col gap-1.5">
+            <span className="text-sm font-semibold text-zinc-200">Pick on the map</span>
             <div className="space-y-2">
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <Select value={mapType} onChange={(e) => setMapType(e.target.value)} aria-label="Boundary type on the map">
@@ -208,7 +222,25 @@ export default function AreaBuilder({
                 Dollar-tagged pins and dashed outlines are sponsorships that already exist. Check them before picking yours.
               </p>
             </div>
-          </Field>
+            <span className="text-xs leading-snug text-zinc-500">
+              Tap a boundary to add it, tap again to remove it. Chosen ones turn green.
+            </span>
+          </div>
+          {value.geoUnitIds.length > 0 && (
+            <div className="flex flex-wrap gap-2">
+              {value.geoUnitIds.map((id) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => toggleUnit({ id, label: value.geoUnitLabels[id] ?? "Area" })}
+                  className="min-h-11 rounded-full bg-emerald-500/15 px-3 text-xs font-medium text-emerald-300"
+                >
+                  {value.geoUnitLabels[id] ?? "Area"} ✕
+                </button>
+              ))}
+            </div>
+          )}
+          {nameField}
           <p className="text-xs font-medium text-zinc-400">Or search by name</p>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <TextInput
@@ -226,20 +258,6 @@ export default function AreaBuilder({
               ))}
             </Select>
           </div>
-          {value.geoUnitIds.length > 0 && (
-            <div className="flex flex-wrap gap-2">
-              {value.geoUnitIds.map((id) => (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => toggleUnit({ id, label: value.geoUnitLabels[id] ?? "Area" })}
-                  className="min-h-11 rounded-full bg-emerald-500/15 px-3 text-xs font-medium text-emerald-300"
-                >
-                  {value.geoUnitLabels[id] ?? "Area"} ✕
-                </button>
-              ))}
-            </div>
-          )}
           <div className="max-h-56 overflow-y-auto rounded-2xl border border-zinc-800">
             {!canSearch && (
               <p className="p-3 text-sm text-zinc-500">Type at least 2 letters, or choose a boundary type, to see matches.</p>
@@ -349,15 +367,7 @@ export default function AreaBuilder({
         </div>
       )}
 
-      <Field label="Area name" optional={value.kind === "geo_units"}>
-        <TextInput
-          type="text"
-          maxLength={80}
-          placeholder={value.kind === "geo_units" ? "Defaults to the boundary names" : "Riverside park cleanup zone"}
-          value={value.name}
-          onChange={(e) => set({ name: e.target.value })}
-        />
-      </Field>
+      {value.kind === "polygon" && nameField}
     </div>
   );
 }
