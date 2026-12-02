@@ -20,6 +20,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.services import connect
+from app.services.admin_roles import can_see_house_tag, has_admin_role
 from app.services import marketplace_chat_filter as chat_filter
 from app.services import marketplace_payments as mp
 from app.services import stripe_mode
@@ -403,6 +404,7 @@ async def create_job(
     bag_dropoff_address: str | None = None,
     bag_dropoff_note: str | None = None,
     pool_id: UUID | None = None,
+    house_funded: bool = False,
 ) -> dict:
     cat = await get_category(db, job_type)
     if not cat or not cat["active"]:
@@ -419,7 +421,12 @@ async def create_job(
         raise MarketplaceError("Confirm there are no hazardous materials or unsafe conditions at the site.")
     if not await has_accepted_current(db, customer_id, "customer"):
         raise MarketplaceError("Accept the customer terms before posting a job.", 403)
-    if pool_id is None and not (await mp.card_status(db, customer_id))["has_card"]:
+    if house_funded:
+        if pool_id is not None:
+            raise MarketplaceError("A pool job is already paid from the pool.")
+        if not await has_admin_role(db, customer_id, "payments_admin"):
+            raise MarketplaceError("Only a payments admin can fund a job from the Frontline balance.", 403)
+    if pool_id is None and not house_funded and not (await mp.card_status(db, customer_id))["has_card"]:
         raise MarketplaceError("Add a payment card before posting a job. You are only charged when a cleaner takes it.", 402)
     if pool_id is not None:
         cleaner_id = None  # a pool job always goes on the board
@@ -501,7 +508,15 @@ async def create_job(
         raise MarketplaceError(max_payment_message(max_cents, "job price"))
     price_type = "fixed"  # hourly is switched off for launch; the column and enum stay for later
     fee_pct = await _setting(db, "marketplace_platform_fee_percent", 5.5)
-    fee_cents = 0 if pool_id else int(round(price_cents * fee_pct / 100))  # a pool pays the cleaner the full price
+    # a pool or the Frontline balance pays the cleaner the full price
+    fee_cents = 0 if (pool_id or house_funded) else int(round(price_cents * fee_pct / 100))
+    if house_funded and mp.is_configured():
+        from app.services.sponsorships import assert_house_balance
+
+        try:
+            await assert_house_balance(db, price_cents)
+        except ValueError as e:
+            raise MarketplaceError(str(e), 402)
     origin = "direct" if cleaner_id else "board"
     status = "requested" if cleaner_id else "open"
 
@@ -512,7 +527,8 @@ async def create_job(
                      (customer_id, cleaner_id, origin, title, description, job_type, size, hazards_ack, address_label,
                       location, radius_m, area, time_mode, starts_at, window_start, window_end, flexible_days, expires_at,
                       price_type, price_cents, platform_fee_cents, fee_on_top, status,
-                      bag_dropoff_ok, bag_dropoff_address, bag_dropoff_note, pool_id, livemode)
+                      bag_dropoff_ok, bag_dropoff_address, bag_dropoff_note, pool_id, livemode,
+                      house_funded, house_funded_by)
                    VALUES (:cu, :cl, :o, :t, :d, :jt, :sz, true, :al,
                            CASE WHEN CAST(:wkt AS text) IS NOT NULL
                                   THEN ST_Centroid(ST_GeogFromText('SRID=4326;' || CAST(:wkt AS text))::geometry)::geography
@@ -521,7 +537,7 @@ async def create_job(
                            :rm, CASE WHEN CAST(:wkt AS text) IS NULL THEN NULL
                                      ELSE ST_GeogFromText('SRID=4326;' || CAST(:wkt AS text)) END,
                            :tm, :ss, :ws, :we, :fd, :ex, :pt, :pc, :fee, :fot, :st,
-                           :bdo, :bda, :bdn, :pool, :live)
+                           :bdo, :bda, :bdn, :pool, :live, :hf, :hfb)
                    RETURNING id"""
             ),
             {
@@ -530,7 +546,8 @@ async def create_job(
                 "ss": starts_at, "ws": window_start, "we": window_end, "fd": flexible_days, "ex": expires_at,
                 "pt": price_type, "pc": price_cents, "fee": fee_cents, "st": status,
                 "bdo": bag_dropoff_ok, "bda": bag_dropoff_address, "bdn": bag_dropoff_note,
-                "fot": pool_id is None, "pool": pool_id, "live": stripe_mode.is_live(),
+                "fot": pool_id is None and not house_funded, "pool": pool_id, "live": stripe_mode.is_live(),
+                "hf": house_funded, "hfb": customer_id if house_funded else None,
             },
         )
     ).first()
@@ -561,6 +578,7 @@ _JOB_COLS = """j.id, j.customer_id, j.cleaner_id, j.origin, j.title, j.descripti
   cu.username AS customer_username, cl.username AS cleaner_username,
   j.radius_m, j.check_in_distance_m, j.finish_distance_m, j.location_flagged, j.track_flagged,
   j.bag_dropoff_ok, j.bag_dropoff_address, j.bag_dropoff_note, j.bags_ack_at, j.bags_count, j.pool_id,
+  j.house_funded,
   CASE WHEN j.area IS NULL THEN NULL ELSE ST_AsGeoJSON(j.area::geometry)::json END AS area"""
 
 
@@ -603,6 +621,9 @@ async def get_job(db: AsyncSession, job_id: UUID, viewer_id: UUID, *, is_admin: 
     if not row:
         raise MarketplaceError("Job not found.", 404)
     job = _plain(row)
+    # "Frontline funded" is for payments admins only. Customers, cleaners and board viewers never get the flag.
+    if not await can_see_house_tag(db, viewer_id):
+        job.pop("house_funded", None)
     participant = viewer_id in (row["customer_id"], row["cleaner_id"])
     is_open_board = row["status"] == "open"
     if not (participant or is_admin or is_open_board):
@@ -679,7 +700,11 @@ async def list_my_jobs(db: AsyncSession, user_id: UUID, role: Literal["customer"
             {"u": user_id},
         )
     ).mappings().all()
-    return [_plain(r) for r in rows]
+    jobs = [_plain(r) for r in rows]
+    if not await can_see_house_tag(db, user_id):
+        for j in jobs:
+            j.pop("house_funded", None)
+    return jobs
 
 
 async def job_money_summary(db: AsyncSession, user_id: UUID, role: Literal["customer", "cleaner"]) -> dict:
@@ -715,7 +740,7 @@ def _board_where() -> str:
 
 
 _BOARD_WHERE = """WHERE j.status = 'open' AND j.livemode = {livemode}
-                      AND (NOT CAST(:cards_required AS boolean) OR cu.{card_on_file} OR j.customer_id = :u)
+                      AND (NOT CAST(:cards_required AS boolean) OR cu.{card_on_file} OR j.customer_id = :u OR j.house_funded)
                       AND (CAST(:tm AS text) IS NULL OR j.time_mode = CAST(:tm AS text))
                       AND (CAST(:jt AS text) IS NULL OR j.job_type = CAST(:jt AS text))
                       AND NOT EXISTS (SELECT 1 FROM marketplace_blocks b
@@ -800,8 +825,11 @@ async def list_board(
         )
     ).mappings().all()
     out = []
+    show_house = await can_see_house_tag(db, user_id)
     for r in rows:
         job = _plain(r)
+        if not show_house:
+            job.pop("house_funded", None)
         if not job["is_mine"]:
             # Exact site details unlock for the assigned cleaner. The board gets a neighborhood-level pin.
             job["address_label"] = None
@@ -829,8 +857,8 @@ async def _require_no_active_job(db: AsyncSession, cleaner_id: UUID) -> None:
     """One job at a time, so nobody can lock up several jobs they will not get to."""
     busy = (
         await db.execute(
-            text("SELECT 1 FROM marketplace_jobs WHERE cleaner_id = :c AND status IN ('accepted', 'in_progress') LIMIT 1"),
-            {"c": cleaner_id},
+            text("SELECT 1 FROM marketplace_jobs WHERE cleaner_id = :c AND status IN ('accepted', 'in_progress') AND livemode = :live LIMIT 1"),
+            {"c": cleaner_id, "live": stripe_mode.is_live()},
         )
     ).first()
     if busy:
@@ -1021,6 +1049,8 @@ async def _require_cleaner_ready(db: AsyncSession, user_id: UUID) -> None:
 
 async def _charge(db: AsyncSession, job: dict) -> str | None:
     """Charges the customer when a cleaner takes the job (this is the hold). Nothing changes if it fails."""
+    if job.get("house_funded"):
+        return None  # paid from the Frontline balance at release, nothing to charge
     try:
         return await mp.charge_job(db, job)
     except mp.PaymentError as e:
@@ -1152,7 +1182,7 @@ async def take_job(db: AsyncSession, job_id: UUID, cleaner_id: UUID, safety_ack:
         fee, intent_id = 0, None  # paid from the pool's balance when released, nothing to charge
     else:
         fee_pct = await _setting(db, "marketplace_platform_fee_percent", 5.5)
-        fee = int(round(job["price_cents"] * fee_pct / 100))
+        fee = 0 if job.get("house_funded") else int(round(job["price_cents"] * fee_pct / 100))
         job = {**job, "platform_fee_cents": fee}  # charge exactly what the stored fee will say
         intent_id = await _charge(db, job)
     await db.execute(

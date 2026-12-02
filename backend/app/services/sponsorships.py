@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.services import stripe_mode
+from app.services.admin_roles import can_see_house_tag
 from app.services import connect as connect_service
 from app.services import payments as payments_service
 from app.services.game_settings import (
@@ -73,7 +74,14 @@ async def create_sponsorship_checkout_session(
     target_group_id: UUID | None = None,
     open_to_additions: bool = True,
     starts_at=None,
+    house_funded_by: UUID | None = None,
 ) -> str:
+    """Starts a sponsorship and returns the URL to send the person to. With house_funded_by set (an admin
+    funding from the Frontline balance) there is no Checkout: the row is created already funded, with no fee,
+    and the returned URL is just success_url."""
+    house = house_funded_by is not None
+    if house and model not in ("site", "group_area"):
+        raise ValueError("Only sites and areas can be funded from the Frontline balance.")
     # A general fund donation has the small $5 floor; every place or group sponsorship uses min_payment_cents.
     if model == "general":
         if amount_cents < MIN_SMALL_PAYMENT_CENTS:
@@ -104,7 +112,9 @@ async def create_sponsorship_checkout_session(
     # Service fee on top, like Hire jobs: the whole amount goes to cleanups. A gift to Frontline's general fund
     # (model "general") has no fee.
     fee_pct = await platform_fee_percent(db)
-    fee_cents = 0 if model == "general" else platform_fee_cents(amount_cents, fee_pct)
+    fee_cents = 0 if model == "general" or house else platform_fee_cents(amount_cents, fee_pct)
+    if house:
+        await assert_house_balance(db, amount_cents)
 
     row = (
         await db.execute(
@@ -116,11 +126,11 @@ async def create_sponsorship_checkout_session(
                      model, payout_rule, cap_per_user_cents,
                      site_label, site_location, site_radius_meters,
                      area_geometry, area_source, area_name, open_to_additions, starts_at, livemode,
-                     platform_fee_cents, fee_on_top)
+                     platform_fee_cents, fee_on_top, house_funded, house_funded_by, funded_at, remaining_cents)
                 VALUES
                     (:sponsor_type, :sponsor_user_id, :sponsor_business_id,
                      :target_type, :target_cleanup_id, :target_geo_unit_id, :target_group_id,
-                     :amount_cents, :message, 'pending_funding',
+                     :amount_cents, :message, CASE WHEN :house THEN 'funded' ELSE 'pending_funding' END,
                      :model, CAST(:payout_rule AS jsonb), :cap_per_user_cents,
                      :site_label,
                      CASE WHEN CAST(:site_lat AS double precision) IS NULL THEN NULL
@@ -130,7 +140,8 @@ async def create_sponsorship_checkout_session(
                      CASE WHEN CAST(:area_wkt AS text) IS NULL THEN NULL
                           ELSE ST_GeomFromEWKT(CAST(:area_wkt AS text)) END,
                      :area_source, :area_name, :open_to_additions, :starts_at, :livemode,
-                     :fee_cents, :fee_on_top)
+                     :fee_cents, :fee_on_top, :house, :house_by,
+                     CASE WHEN :house THEN now() END, CASE WHEN :house THEN CAST(:amount_cents AS integer) END)
                 RETURNING id
             """),
             {
@@ -158,11 +169,17 @@ async def create_sponsorship_checkout_session(
                 "livemode": stripe_mode.is_live(),
                 "fee_cents": fee_cents,
                 "fee_on_top": fee_cents > 0,
+                "house": house,
+                "house_by": str(house_funded_by) if house_funded_by else None,
             },
         )
     ).fetchone()
     sponsorship_id = row.id
     await db.commit()
+
+    if house:
+        logger.info("House-funded sponsorship %s: %s cents by admin %s", sponsorship_id, amount_cents, house_funded_by)
+        return success_url
 
     client = _client()
     session = client.checkout.sessions.create(
@@ -213,6 +230,50 @@ async def create_sponsorship_checkout_session(
     )
     await db.commit()
     return session.url
+
+
+async def house_balance_cents(db: AsyncSession) -> tuple[int, int]:
+    """(available, owed) in the current Stripe mode. Available is the platform balance Stripe can transfer from
+    now; owed is what house-funded sponsorships still have unpaid."""
+    balance = _client().balance.retrieve()
+    available = sum(b.amount for b in (balance.available or []) if b.currency == "usd")
+    owed = (
+        await db.execute(
+            text("""
+                SELECT (SELECT COALESCE(SUM(remaining_cents), 0) FROM sponsorships
+                         WHERE house_funded AND status = 'funded' AND livemode = :live)
+                     + (SELECT COALESCE(SUM(LEAST(COALESCE(p.remaining_cents, 0), t.total)), 0)
+                         FROM (SELECT topup_of, SUM(amount_cents) AS total FROM sponsorships
+                                WHERE house_funded AND topup_of IS NOT NULL AND status = 'funded'
+                                  AND livemode = :live GROUP BY topup_of) t
+                         JOIN sponsorships p ON p.id = t.topup_of
+                        WHERE NOT p.house_funded AND p.status = 'funded')
+                     + (SELECT COALESCE(SUM(price_cents), 0) FROM marketplace_jobs
+                         WHERE house_funded AND livemode = :live
+                           AND status IN ('open', 'requested', 'accepted', 'in_progress', 'completed')
+                           AND hold_status NOT IN ('released', 'refunded'))
+            """),
+            {"live": stripe_mode.is_live()},
+        )
+    ).scalar_one()
+    return int(available), int(owed)
+
+
+async def assert_house_balance(db: AsyncSession, amount_cents: int) -> None:
+    """Refuses a house sponsorship the Stripe balance cannot cover. Advisory: the transfer at payout time is the
+    real guard (a failed one records payout_error and can be retried)."""
+    try:
+        available, owed = await house_balance_cents(db)
+    except stripe.StripeError as e:
+        logger.exception("Could not read the Stripe balance")
+        raise ValueError("Could not check the Frontline balance in Stripe. Try again in a moment.") from e
+    short = owed + amount_cents - available
+    if short > 0:
+        raise ValueError(
+            f"The Frontline balance in Stripe is short by ${short / 100:,.2f} "
+            f"(available ${available / 100:,.2f}, already committed ${owed / 100:,.2f}). "
+            "Add funds in Stripe and try again once they settle."
+        )
 
 
 async def _assert_group_accepts_sponsors(db: AsyncSession, group_id: UUID | None) -> str:
@@ -427,7 +488,7 @@ async def list_sponsorships(db: AsyncSession, status: str | None = None) -> list
             s.target_type, s.target_cleanup_id, s.target_geo_unit_id,
             s.amount_cents, s.currency, s.message, s.status,
             s.released_at, s.created_at, s.topup_of, s.refunded_cents, s.cancelled_at, s.cancel_reason,
-            s.model, s.payout_rule, s.remaining_cents, s.site_label, s.area_name,
+            s.model, s.payout_rule, s.remaining_cents, s.site_label, s.area_name, s.house_funded,
             s.target_group_id, tg.name AS target_group_name,
             up.display_name AS sponsor_user_name,
             pb.name AS sponsor_business_name,
@@ -455,7 +516,7 @@ async def list_my_sponsorships(db: AsyncSession, user_id: UUID) -> list[dict]:
         await db.execute(
             text(f"""
                 SELECT s.id, s.model, s.target_type, s.status, s.amount_cents, s.remaining_cents,
-                       s.refunded_cents, s.created_at, s.cancelled_at, s.topup_of,
+                       s.refunded_cents, s.created_at, s.cancelled_at, s.topup_of, s.house_funded,
                        COALESCE(s.site_label, p.site_label) AS site_label,
                        COALESCE(s.area_name, p.area_name) AS area_name,
                        s.target_group_id, tg.name AS target_group_name
@@ -471,9 +532,15 @@ async def list_my_sponsorships(db: AsyncSession, user_id: UUID) -> list[dict]:
             {"u": str(user_id)},
         )
     ).mappings().all()
+    show_house = await can_see_house_tag(db, user_id)
     return [
         {
-            **{k: v for k, v in dict(r).items() if k not in ("id", "created_at", "cancelled_at", "target_group_id", "topup_of")},
+            **{
+                k: v
+                for k, v in dict(r).items()
+                if k not in ("id", "created_at", "cancelled_at", "target_group_id", "topup_of")
+                and (show_house or k != "house_funded")
+            },
             "id": str(r["id"]),
             "created_at": r["created_at"].isoformat(),
             "cancelled_at": r["cancelled_at"].isoformat() if r["cancelled_at"] else None,
@@ -494,9 +561,12 @@ async def create_topup_checkout_session(
     message: str | None,
     success_url: str,
     cancel_url: str,
+    house_funded_by: UUID | None = None,
 ) -> str:
     """Checkout for adding money onto someone else's funded site or area. Refused when the
-    sponsor chose sole credit (open_to_additions = false)."""
+    sponsor chose sole credit (open_to_additions = false). With house_funded_by (a payments admin) there is no
+    Checkout: the money comes from the Frontline balance and is added to the site straight away."""
+    house = house_funded_by is not None
     if amount_cents < MIN_SMALL_PAYMENT_CENTS:
         raise ValueError(min_payment_message(MIN_SMALL_PAYMENT_CENTS, "addition"))
     max_cents = await max_payment_cents(db)
@@ -524,7 +594,9 @@ async def create_topup_checkout_session(
     if parent["livemode"] != stripe_mode.is_live():
         raise ValueError("That site can't be added to.")  # a sandbox site never takes real money, or the reverse
     fee_pct = await platform_fee_percent(db)
-    fee_cents = platform_fee_cents(amount_cents, fee_pct)  # on top: the whole amount goes into the pot
+    fee_cents = 0 if house else platform_fee_cents(amount_cents, fee_pct)  # on top: the whole amount goes into the pot
+    if house:
+        await assert_house_balance(db, amount_cents)
 
     row = (
         await db.execute(
@@ -533,9 +605,11 @@ async def create_topup_checkout_session(
                     (sponsor_type, sponsor_user_id, target_type, amount_cents, message, status,
                      model, site_label, site_location, site_radius_meters,
                      area_geometry, area_source, area_name, payout_rule, cap_per_user_cents,
-                     open_to_additions, topup_of, livemode, platform_fee_cents, fee_on_top)
+                     open_to_additions, topup_of, livemode, platform_fee_cents, fee_on_top,
+                     house_funded, house_funded_by, funded_at, remaining_cents)
                 VALUES
-                    ('user', :uid, :target_type, :amount, :message, 'pending_funding',
+                    ('user', :uid, :target_type, :amount, :message,
+                     CASE WHEN :house THEN 'funded' ELSE 'pending_funding' END,
                      :model, :site_label,
                      CASE WHEN CAST(:lat AS double precision) IS NULL THEN NULL
                           ELSE ST_SetSRID(ST_MakePoint(CAST(:lon AS double precision),
@@ -544,7 +618,8 @@ async def create_topup_checkout_session(
                      CASE WHEN CAST(:area_wkt AS text) IS NULL THEN NULL
                           ELSE ST_GeomFromEWKT(CAST(:area_wkt AS text)) END,
                      :area_source, :area_name, CAST(:payout_rule AS jsonb), :cap,
-                     false, :pid, :livemode, :fee_cents, true)
+                     false, :pid, :livemode, :fee_cents, :fot,
+                     :house, :house_by, CASE WHEN :house THEN now() END, CASE WHEN :house THEN 0 END)
                 RETURNING id
             """),
             {
@@ -565,10 +640,27 @@ async def create_topup_checkout_session(
                 "pid": str(parent_id),
                 "livemode": stripe_mode.is_live(),
                 "fee_cents": fee_cents,
+                "fot": not house,
+                "house": house,
+                "house_by": str(house_funded_by) if house else None,
             },
         )
     ).fetchone()
     new_id = row.id
+    if house:
+        # Same as a paid top-up: the amount joins the parent's balance, and an exhausted parent comes back to life.
+        await db.execute(
+            text("""
+                UPDATE sponsorships
+                SET remaining_cents = COALESCE(remaining_cents, 0) + :amt,
+                    status = CASE WHEN status = 'exhausted' THEN 'funded' ELSE status END
+                WHERE id = :pid AND status IN ('funded', 'exhausted')
+            """),
+            {"amt": amount_cents, "pid": str(parent_id)},
+        )
+        await db.commit()
+        logger.info("house-funded top-up %s of %s cents onto %s by %s", new_id, amount_cents, parent_id, house_funded_by)
+        return success_url
     await db.commit()
 
     name = parent["site_label"] or parent["area_name"] or "a sponsored cleanup"

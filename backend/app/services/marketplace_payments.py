@@ -165,8 +165,9 @@ async def pay_out(db: AsyncSession, job: dict) -> str | None:
     """Transfers the cleaner's share. Returns the transfer id, or None when there is nothing to move
     (payments off, or a job that was never charged through Stripe)."""
     pool_job = bool(job.get("pool_id"))
+    house_job = bool(job.get("house_funded"))
     mode = _job_mode(job)
-    if not is_configured(mode) or not (job.get("stripe_payment_intent_id") or pool_job):
+    if not is_configured(mode) or not (job.get("stripe_payment_intent_id") or pool_job or house_job):
         return None
     if job.get("stripe_transfer_id"):
         return job["stripe_transfer_id"]
@@ -185,6 +186,8 @@ async def pay_out(db: AsyncSession, job: dict) -> str | None:
         }
         if pool_job:  # paid from the platform balance the contributions sit in
             params["metadata"]["pool_id"] = str(job["pool_id"])
+        elif house_job:  # paid from the platform balance Frontline topped up
+            params["metadata"]["house_funded"] = "true"
         else:
             params["source_transaction"] = client.payment_intents.retrieve(job["stripe_payment_intent_id"]).latest_charge
         transfer = client.transfers.create(
@@ -193,7 +196,10 @@ async def pay_out(db: AsyncSession, job: dict) -> str | None:
         )
     except stripe.StripeError as e:
         logger.exception("Stripe transfer failed for job %s", job["id"])
-        raise PaymentError(f"Stripe could not send the payout: {getattr(e, 'user_message', None) or e}") from e
+        msg = getattr(e, "user_message", None) or e
+        if getattr(e, "code", None) == "balance_insufficient":
+            msg = "the Frontline balance in Stripe is too low. Add funds in Stripe, then retry"
+        raise PaymentError(f"Stripe could not send the payout: {msg}") from e
     return transfer.id
 
 

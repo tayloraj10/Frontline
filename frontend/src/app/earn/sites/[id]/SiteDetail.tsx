@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { ArrowLeft, Camera, Trash2 } from "lucide-react";
 import Badge from "@/components/ui/Badge";
+import HouseTag from "@/components/ui/HouseTag";
 import Button from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Note, TextInput } from "@/components/ui/fields";
@@ -55,6 +56,7 @@ interface Site {
   payout_rule: PayoutRule;
   remaining_cents: number;
   open_to_additions?: boolean;
+  house_funded?: boolean;
   contributors?: Contributor[];
   /** The sponsor removed it. Only a claimant still sees it, to finish their cleanup. */
   closing?: boolean;
@@ -556,6 +558,7 @@ export default function SiteDetail({ id, loggedIn }: { id: string; loggedIn: boo
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <Badge variant={status.variant}>{status.text}</Badge>
+          <HouseTag show={site.house_funded} />
           <span className="text-sm text-zinc-300">{usd(site.remaining_cents)} left</span>
         </div>
         <p className="mt-2 text-sm text-zinc-300">{describeRule(site.payout_rule)}</p>

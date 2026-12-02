@@ -95,6 +95,7 @@ class ContributeRequest(BaseModel):
     amount_cents: int
     success_url: str
     cancel_url: str
+    house_funded: bool = False
 
 
 def _wrap(e: pools.PoolError) -> HTTPException:
@@ -155,8 +156,11 @@ async def contribute(
     user: CurrentUser = Depends(require_user), db: AsyncSession = Depends(get_db),
 ):
     try:
+        if payload.house_funded and not await has_admin_role(db, user.id, "payments_admin"):
+            raise HTTPException(403, "Only a payments admin can fund from the Frontline balance.")
         url = await pools.start_contribution(
-            db, pool_id, user.id, payload.amount_cents, payload.success_url, payload.cancel_url
+            db, pool_id, user.id, payload.amount_cents, payload.success_url, payload.cancel_url,
+            house_funded=payload.house_funded,
         )
     except pools.PoolError as e:
         raise _wrap(e) from e

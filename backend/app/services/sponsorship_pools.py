@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.services import stripe_mode
+from app.services.admin_roles import can_see_house_tag
 from app.services import connect, sponsored_cleanups
 from app.services.marketplace import _notify_safe
 from app.services.game_settings import (
@@ -488,6 +489,17 @@ async def get_pool(db: AsyncSession, pool_id: UUID, viewer_id: UUID | None) -> d
         )
     ).mappings().all()
     pool["contributors"] = [dict(c) for c in contributors]
+    # How much of the pool came from the Frontline balance, for the "Frontline funded" tag.
+    if await can_see_house_tag(db, viewer_id):
+        pool["house_funded_cents"] = (
+            await db.execute(
+                text("""
+                    SELECT COALESCE(SUM(amount_cents), 0)::int FROM sponsorship_pool_contributions
+                    WHERE pool_id = :id AND status = 'paid' AND house_funded
+                """),
+                {"id": str(pool_id)},
+            )
+        ).scalar_one()
     mine = 0
     if viewer_id:
         mine = (
@@ -556,8 +568,11 @@ async def list_pools(db: AsyncSession, viewer_id: UUID | None) -> dict:
 
 
 async def start_contribution(
-    db: AsyncSession, pool_id: UUID, user_id: UUID, amount_cents: int, success_url: str, cancel_url: str
+    db: AsyncSession, pool_id: UUID, user_id: UUID, amount_cents: int, success_url: str, cancel_url: str,
+    house_funded: bool = False,
 ) -> str:
+    """Starts a contribution. house_funded (the route checks the caller is a payments admin) skips Checkout:
+    the money comes from the Frontline Stripe balance and the contribution is marked paid straight away."""
     await expire_due_pools(db)
     pool = (
         await db.execute(
@@ -575,7 +590,33 @@ async def start_contribution(
         raise PoolError(422, f"The minimum contribution is ${MIN_CONTRIBUTION_CENTS // 100}.")
     # Never collect more than the pool still needs (the last contributor tops it off exactly).
     amount_cents = min(amount_cents, remaining)
+    if house_funded:
+        return await _house_contribution(db, pool_id, user_id, amount_cents, success_url)
     return await _start_checkout(db, pool_id, user_id, pool["title"], amount_cents, success_url, cancel_url)
+
+
+async def _house_contribution(db: AsyncSession, pool_id: UUID, admin_id: UUID, amount_cents: int, success_url: str) -> str:
+    """A contribution paid from the Frontline balance: no Checkout, no card fee, no service fee."""
+    from app.services.sponsorships import assert_house_balance
+
+    try:
+        await assert_house_balance(db, amount_cents)
+    except ValueError as e:
+        raise PoolError(402, str(e)) from e
+    row = (
+        await db.execute(
+            text("""
+                INSERT INTO sponsorship_pool_contributions
+                    (pool_id, user_id, amount_cents, livemode, platform_fee_cents, fee_on_top, house_funded, house_funded_by)
+                VALUES (:p, :u, :a, :live, 0, false, true, :u) RETURNING id
+            """),
+            {"p": str(pool_id), "u": str(admin_id), "a": amount_cents, "live": stripe_mode.is_live()},
+        )
+    ).fetchone()
+    await db.commit()
+    await mark_contribution_paid(db, {"metadata": {"pool_contribution_id": str(row.id)}, "payment_intent": None})
+    logger.info("house-funded pool contribution %s of %s cents by %s", row.id, amount_cents, admin_id)
+    return success_url
 
 
 async def _start_checkout(

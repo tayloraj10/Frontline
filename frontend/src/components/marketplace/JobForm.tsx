@@ -17,6 +17,7 @@ import { jobSize } from "@/lib/jobSizes";
 import { uploadToR2 } from "@/lib/uploadToR2";
 import AgreementAccept from "./AgreementAccept";
 import ServiceFeeInfo from "@/components/billing/ServiceFeeInfo";
+import { useHouseFunding } from "@/lib/useHouseFunding";
 import { maxPaymentMessage, useMaxPaymentCents } from "@/components/billing/ServiceFeeBreakdown";
 import JobLocationPicker, { EMPTY_PLACE, placeProblem, placeToPayload, type JobPlace } from "./JobLocationPicker";
 
@@ -62,6 +63,8 @@ export default function JobForm({
   poolBalanceCents?: number;
 }) {
   const lim = useLimits();
+  const houseAllowed = useHouseFunding();
+  const [houseFunded, setHouseFunded] = useState(false);
   const router = useRouter();
   const cats = useCategories();
   const [accepted, setAccepted] = useState(termsAccepted);
@@ -170,6 +173,7 @@ export default function JobForm({
           bag_dropoff_ok: dropoff,
           bag_dropoff_address: dropoff ? dropoffAddress.trim() : null,
           bag_dropoff_note: dropoff ? dropoffNote.trim() || null : null,
+          house_funded: !poolId && houseAllowed && houseFunded,
       };
       if (poolId) {
         const res = await fetch(`/api/sponsorship-pools/${poolId}/jobs`, { method: "POST", body: JSON.stringify(body) });
@@ -463,7 +467,13 @@ export default function JobForm({
           </p>
         </Card>
       )}
-      {Number(price) > 0 && !poolId && (
+      {houseAllowed && !poolId && (
+        <label className="flex items-start gap-2 rounded-xl bg-violet-500/10 p-3 text-xs text-violet-100 ring-1 ring-inset ring-violet-400/20">
+          <input type="checkbox" className="mt-0.5 h-4 w-4 accent-violet-400" checked={houseFunded} onChange={(e) => setHouseFunded(e.target.checked)} />
+          <span>Fund from the Frontline balance. No card needed and no service fee. The cleaner is paid from the Stripe balance.</span>
+        </label>
+      )}
+      {Number(price) > 0 && !poolId && !(houseAllowed && houseFunded) && (
         <Card padding="sm" className="space-y-1.5 text-sm">
           <div className="flex justify-between text-zinc-300">
             <span>Cleaner receives</span>

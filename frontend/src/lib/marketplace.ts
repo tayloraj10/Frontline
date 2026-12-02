@@ -53,6 +53,8 @@ export type Job = {
   total_cents?: number;
   on_site_m?: number;
   fee_on_top?: boolean;
+  /** Paid from the Frontline Stripe balance. Shown to everyone. */
+  house_funded?: boolean;
   listing_photos?: string[];
   price_flag_count?: number;
   price_flagged_by_me?: boolean;

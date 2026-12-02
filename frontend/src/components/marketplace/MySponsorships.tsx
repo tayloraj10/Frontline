@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import Badge from "@/components/ui/Badge";
+import HouseTag from "@/components/ui/HouseTag";
 import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/PageShell";
 import { usd } from "@/lib/marketplace";
@@ -19,6 +20,7 @@ export interface MySponsorship {
   target_group_name: string | null;
   is_topup: boolean;
   topup_of: string | null;
+  house_funded?: boolean;
 }
 
 type Tone = "success" | "pending" | "error" | "info" | "neutral";
@@ -89,6 +91,7 @@ export default function MySponsorships({ items }: { items: MySponsorship[] }) {
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-zinc-500">
               <span>{d.kind}</span>
               <span>{new Date(s.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}</span>
+              <HouseTag show={s.house_funded} />
               <span className="ml-auto font-bold text-emerald-300">{usd(s.amount_cents)}</span>
             </div>
             {(showLeft || s.refunded_cents > 0) && (

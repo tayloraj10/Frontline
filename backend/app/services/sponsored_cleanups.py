@@ -17,6 +17,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.services import connect
+from app.services.admin_roles import can_see_house_tag
 from app.services import earning_limits
 from app.services import payments as payments_service
 from app.services import stripe_mode
@@ -286,7 +287,7 @@ async def list_sites(db: AsyncSession, user_id: UUID | None = None) -> list[dict
     rows = (
         await db.execute(
             text(f"""
-                SELECT s.id, s.site_label, s.message, s.payout_rule, s.remaining_cents, s.status,
+                SELECT s.id, s.site_label, s.message, s.payout_rule, s.remaining_cents, s.status, s.house_funded,
                        s.cap_per_user_cents, s.site_radius_meters, s.open_to_additions,
                        {_VISIBILITY_COLS},
                        ST_Y(s.site_location::geometry) AS latitude,
@@ -338,6 +339,7 @@ async def list_sites(db: AsyncSession, user_id: UUID | None = None) -> list[dict
         db, [str(r["claim_id"]) for r in rows if r["claim_id"] and user_id and str(r["claim_user_id"]) == str(user_id)]
     )
     contributors = await list_contributors(db, [r["id"] for r in rows])
+    show_house = await can_see_house_tag(db, user_id)
     out = []
     for r in rows:
         mine = bool(user_id and r["claim_user_id"] and str(r["claim_user_id"]) == str(user_id))
@@ -348,6 +350,7 @@ async def list_sites(db: AsyncSession, user_id: UUID | None = None) -> list[dict
                 "id": str(r["id"]),
                 "label": r["site_label"],
                 "message": r["message"],
+                **({"house_funded": bool(r["house_funded"])} if show_house else {}),
                 "payout_rule": r["payout_rule"],
                 "remaining_cents": r["remaining_cents"],
                 "contributors": contributors.get(str(r["id"]), []),
@@ -524,7 +527,7 @@ async def list_group_areas(
     rows = (
         await db.execute(
             text(f"""
-                SELECT s.id, s.payout_rule, s.remaining_cents, s.message, s.area_name, s.open_to_additions,
+                SELECT s.id, s.payout_rule, s.remaining_cents, s.message, s.area_name, s.open_to_additions, s.house_funded,
                        {_VISIBILITY_COLS},
                        ST_Y(ST_PointOnSurface(s.area_geometry)) AS latitude,
                        ST_X(ST_PointOnSurface(s.area_geometry)) AS longitude,
@@ -550,6 +553,7 @@ async def list_group_areas(
         )
     ).mappings().all()
     contributors = await list_contributors(db, [r["id"] for r in rows])
+    show_house = await can_see_house_tag(db, user_id)
     out = []
     for r in rows:
         if not _is_visible(r, bool(r["is_mine"])):
@@ -559,6 +563,7 @@ async def list_group_areas(
             {
                 "id": str(r["id"]),
                 "area_name": r["area_name"],
+                **({"house_funded": bool(r["house_funded"])} if show_house else {}),
                 "latitude": r["latitude"],
                 "longitude": r["longitude"],
                 "geojson": json.loads(r["geojson"]) if r["geojson"] else None,
@@ -768,8 +773,8 @@ async def _assert_claim_allowed(
         raise SponsoredError(403, "You can't claim a site you sponsored yourself.")
     busy_job = (
         await db.execute(
-            text("SELECT 1 FROM marketplace_jobs WHERE cleaner_id = :u AND status IN ('accepted', 'in_progress') LIMIT 1"),
-            {"u": str(user_id)},
+            text("SELECT 1 FROM marketplace_jobs WHERE cleaner_id = :u AND status IN ('accepted', 'in_progress') AND livemode = :live LIMIT 1"),
+            {"u": str(user_id), "live": stripe_mode.is_live()},
         )
     ).first()
     if busy_job:
