@@ -1,4 +1,26 @@
 import maplibregl from "maplibre-gl";
+import { createPortal } from "react-dom";
+
+/**
+ * Close button for an expanded (full-screen) map. Portaled to <body> so a parent stacking context
+ * or the sticky app header can never cover it, and offset by the safe-area inset for notched phones.
+ */
+export function ExpandedCloseButton({ onClose }: { onClose: () => void }) {
+  if (typeof document === "undefined") return null;
+  return createPortal(
+    <button
+      type="button"
+      onClick={onClose}
+      aria-label="Close expanded map"
+      title="Close expanded map"
+      style={{ top: "calc(max(env(safe-area-inset-top, 0px), var(--top-header-h, 0px)) + 1.5rem)" }}
+      className={`${mapIconBtn} fixed left-6 z-[100] shadow-elevation-3`}
+    >
+      <ExpandIcon open />
+    </button>,
+    document.body,
+  );
+}
 
 /** Round-rect map button used by every sponsorship map, so the controls look identical. */
 export const mapIconBtn =

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import type { LngLat } from "@/lib/areaShape";
-import { ExpandIcon, mapIconBtn, newGeolocateControl } from "./sponsorMapControls";
+import { ExpandIcon, ExpandedCloseButton, mapIconBtn, newGeolocateControl } from "./sponsorMapControls";
 import { cn } from "@/lib/cn";
 import { useSponsoredMapLayer } from "./useSponsoredMapLayer";
 
@@ -213,7 +213,7 @@ export default function BoundaryPickerMap({
   };
 
   return (
-    <div className={cn(expanded ? "fixed inset-0 z-[60] bg-black/90 p-3 sm:p-8" : "relative")}>
+    <div className={cn(expanded ? "fixed inset-0 z-[60] bg-black/90 px-3 pt-[max(0.75rem,calc(var(--top-header-h)+0.75rem))] pb-[max(0.75rem,calc(var(--bottom-nav-h)+0.75rem))] sm:p-8" : "relative")}>
       <div
         className={cn(
           "relative overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-900",
@@ -230,11 +230,12 @@ export default function BoundaryPickerMap({
             onClick={() => setExpanded((v) => !v)}
             title={expanded ? "Close expanded map" : "Expand map"}
             aria-label={expanded ? "Close expanded map" : "Expand map"}
-            className={mapIconBtn}
+            className={cn(mapIconBtn, expanded && "invisible")}
           >
             <ExpandIcon open={expanded} />
           </button>
         </div>
+        {expanded && <ExpandedCloseButton onClose={() => setExpanded(false)} />}
 
         {zoom < minZoom && (
           <div className="pointer-events-none absolute inset-x-0 top-3 z-10 flex justify-center px-14">

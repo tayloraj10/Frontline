@@ -6,7 +6,7 @@ import { createPortal } from "react-dom";
 import { ChevronRight, ListOrdered, X } from "lucide-react";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
-import { ExpandIcon, mapIconBtn, newGeolocateControl } from "@/components/map/sponsorMapControls";
+import { ExpandIcon, ExpandedCloseButton, mapIconBtn, newGeolocateControl } from "@/components/map/sponsorMapControls";
 import { cn } from "@/lib/cn";
 import { CategoryChip, SizeBadge } from "./CategoryBits";
 import { usd, whenLabel, type BoardPin } from "@/lib/marketplace";
@@ -165,13 +165,14 @@ export default function JobsMap({
             onClick={() => setExpanded((v) => !v)}
             title={expanded ? "Close expanded map" : "Expand map"}
             aria-label={expanded ? "Close expanded map" : "Expand map"}
-            className={cn(mapIconBtn, expanded && "gap-1.5 px-3 text-sm font-bold")}
+            className={cn(mapIconBtn, expanded && "invisible gap-1.5 px-3 text-sm font-bold")}
             style={expanded ? { width: "auto" } : undefined}
           >
             <ExpandIcon open={expanded} />
             {expanded && "Close"}
           </button>
         </div>
+        {expanded && <ExpandedCloseButton onClose={() => setExpanded(false)} />}
         {jobs.some((j) => j.is_mine) && (
           <div className={cn("pointer-events-none absolute z-10 flex items-center gap-3 rounded-full bg-zinc-900/90 px-3 py-1.5 text-[11px] font-semibold text-zinc-200 shadow-elevation-3 backdrop-blur-sm", expanded ? "left-3 top-16" : "left-16 top-3")}>
             <span className="inline-flex items-center gap-1.5">

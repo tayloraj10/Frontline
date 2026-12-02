@@ -5,7 +5,7 @@ import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { Layers } from "lucide-react";
 import { circleRing, drawBlocker, LIMITS, type LngLat } from "@/lib/areaShape";
-import { ExpandIcon, mapIconBtn, newGeolocateControl } from "./sponsorMapControls";
+import { ExpandIcon, ExpandedCloseButton, mapIconBtn, newGeolocateControl } from "./sponsorMapControls";
 import { cn } from "@/lib/cn";
 import { useSponsoredMapLayer } from "./useSponsoredMapLayer";
 import { useJobPinsLayer } from "./useJobPinsLayer";
@@ -243,7 +243,7 @@ export default function ShapePickerMap({
   };
 
   return (
-    <div className={cn(expanded ? "fixed inset-0 z-[60] bg-black/90 p-3 sm:p-8" : "relative")}>
+    <div className={cn(expanded ? "fixed inset-0 z-[60] bg-black/90 px-3 pt-[max(0.75rem,calc(var(--top-header-h)+0.75rem))] pb-[max(0.75rem,calc(var(--bottom-nav-h)+0.75rem))] sm:p-8" : "relative")}>
       <div
         className={cn(
           "relative overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-900",
@@ -266,10 +266,11 @@ export default function ShapePickerMap({
             onClick={() => setExpanded((v) => !v)}
             title={expanded ? "Close expanded map" : "Expand map"}
             aria-label={expanded ? "Close expanded map" : "Expand map"}
-            className={mapIconBtn}
+            className={cn(mapIconBtn, expanded && "invisible")}
           >
             <ExpandIcon open={expanded} />
           </button>
+          {expanded && <ExpandedCloseButton onClose={() => setExpanded(false)} />}
           <button
             type="button"
             onClick={() => changeBasemap(BASEMAPS[(BASEMAPS.findIndex((b) => b.value === basemap) + 1) % BASEMAPS.length].value)}
