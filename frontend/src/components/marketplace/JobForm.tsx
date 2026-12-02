@@ -408,12 +408,12 @@ export default function JobForm({
           ))}
         </div>
         <p className="mt-2 text-xs text-zinc-500">{MODE_HELP[mode]}</p>
-        <div className="mt-3">
+        <div className="mt-3 min-w-0">
           {mode === "specific" && (
             <TextInput type="datetime-local" value={startsAt} onChange={(e) => setStartsAt(e.target.value)} aria-label="Start date and time" />
           )}
           {mode === "window" && (
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <Field label="From">
                 <TextInput type="date" value={winStart} onChange={(e) => setWinStart(e.target.value)} />
               </Field>

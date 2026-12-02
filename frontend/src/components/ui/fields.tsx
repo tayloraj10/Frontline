@@ -5,7 +5,7 @@ import InfoModal from "@/components/ui/InfoModal";
 import { cn } from "@/lib/cn";
 
 const CONTROL =
-  "w-full min-h-12 rounded-2xl bg-zinc-800 px-4 py-3 text-base sm:text-sm text-zinc-100 placeholder:text-zinc-500 ring-1 ring-inset ring-white/5 focus:outline-none focus:ring-2 focus:ring-zinc-400 transition-shadow";
+  "w-full min-w-0 max-w-full min-h-12 rounded-2xl bg-zinc-800 px-4 py-3 text-base sm:text-sm text-zinc-100 placeholder:text-zinc-500 ring-1 ring-inset ring-white/5 focus:outline-none focus:ring-2 focus:ring-zinc-400 transition-shadow";
 
 /** Label + optional hint + error wrapper for a single form control. */
 export function Field({
