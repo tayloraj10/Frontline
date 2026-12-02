@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { getServerUser } from "@/lib/supabase/serverUser";
 import { getCleanupEvent } from "@/lib/cleanupEvents";
 import { getPaymentsGateCached } from "@/lib/gameSettings.server";
 import { paymentsVisible } from "@/lib/paymentsVisibility";
@@ -17,9 +18,7 @@ export default async function CleanupEventPage({ params }: Props) {
   // Independent of the user, so start it before the auth round trip rather than after.
   const gatePromise = getPaymentsGateCached();
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getServerUser();
 
   const [event, { data: adminProfile }, paymentsGate] = await Promise.all([
     getCleanupEvent(id, user?.id ?? null).catch(() => null),
