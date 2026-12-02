@@ -17,13 +17,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.services.email import SUPPORT_EMAIL, render_cta_button, send_email, wrap_email_html
-from app.services import sweep_health
+from app.services import stripe_mode, sweep_health
 
 logger = logging.getLogger(__name__)
 
 DAILY_KIND = "admin_daily_digest"
 WEEKLY_KIND = "admin_weekly_digest"
 FOOTER = "Sent by Frontline because you are a site admin."
+
+
+# Allocations carry no mode of their own, so they follow their sponsorship's mode.
+_ALLOC_IN_MODE = f"sponsorship_id IN (SELECT id FROM sponsorships WHERE livemode = {stripe_mode.livemode_sql()})"
+_JOB_IN_MODE = f"livemode = {stripe_mode.livemode_sql()}"
 
 
 async def _scalar(db: AsyncSession, sql: str, **params) -> int:
@@ -52,8 +57,8 @@ async def build_digest(db: AsyncSession, days: int) -> dict:
     oldest = (
         await db.execute(
             text(
-                """SELECT extract(epoch FROM now() - min(created_at)) / 3600 AS hours
-                   FROM sponsorship_allocations WHERE status = 'pending_review'"""
+                f"""SELECT extract(epoch FROM now() - min(created_at)) / 3600 AS hours
+                   FROM sponsorship_allocations WHERE status = 'pending_review' AND {_ALLOC_IN_MODE}"""
             )
         )
     ).scalar()
@@ -61,12 +66,12 @@ async def build_digest(db: AsyncSession, days: int) -> dict:
     reviewed = (
         await db.execute(
             text(
-                """SELECT
+                f"""SELECT
                      count(*) FILTER (WHERE status IN ('approved', 'paid_out') AND reviewed_by IS NULL) AS auto_approved,
                      count(*) FILTER (WHERE status IN ('approved', 'paid_out') AND reviewed_by IS NOT NULL) AS manual_approved,
                      count(*) FILTER (WHERE status = 'rejected') AS rejected
                    FROM sponsorship_allocations
-                   WHERE reviewed_at > now() - make_interval(days => :d)"""
+                   WHERE reviewed_at > now() - make_interval(days => :d) AND {_ALLOC_IN_MODE}"""
             ),
             w,
         )
@@ -99,8 +104,8 @@ async def build_digest(db: AsyncSession, days: int) -> dict:
     held = (
         await db.execute(
             text(
-                """SELECT count(*) AS n, coalesce(sum(price_cents), 0) AS total
-                   FROM marketplace_jobs WHERE hold_status = 'held'"""
+                f"""SELECT count(*) AS n, coalesce(sum(price_cents), 0) AS total
+                   FROM marketplace_jobs WHERE hold_status = 'held' AND {_JOB_IN_MODE}"""
             )
         )
     ).one()
@@ -115,7 +120,7 @@ async def build_digest(db: AsyncSession, days: int) -> dict:
             "contribution_points": snapshot["contributions"]["total_points"],
         },
         "approvals": {
-            "pending": await _scalar(db, "SELECT count(*) FROM sponsorship_allocations WHERE status = 'pending_review'"),
+            "pending": await _scalar(db, f"SELECT count(*) FROM sponsorship_allocations WHERE status = 'pending_review' AND {_ALLOC_IN_MODE}"),
             "oldest_pending_hours": float(oldest) if oldest is not None else None,
             "auto_approved": reviewed.auto_approved,
             "manual_approved": reviewed.manual_approved,
@@ -159,14 +164,17 @@ async def build_digest(db: AsyncSession, days: int) -> dict:
         "tasks": {
             "open_reports": await _scalar(db, "SELECT count(*) FROM marketplace_reports WHERE status = 'open'"),
             "flagged_messages": await _scalar(
-                db, "SELECT count(*) FROM marketplace_messages WHERE flag_reason IS NOT NULL AND reviewed_at IS NULL"
+                db,
+                f"""SELECT count(*) FROM marketplace_messages m JOIN marketplace_jobs j ON j.id = m.job_id
+                    WHERE m.flag_reason IS NOT NULL AND m.reviewed_at IS NULL AND j.{_JOB_IN_MODE}""",
             ),
             "suspended_cleaners": await _scalar(db, "SELECT count(*) FROM cleaner_profiles WHERE status = 'suspended'"),
-            "unpaid_allocations": await _scalar(db, "SELECT count(*) FROM sponsorship_allocations WHERE status = 'approved'"),
+            "unpaid_allocations": await _scalar(db, f"SELECT count(*) FROM sponsorship_allocations WHERE status = 'approved' AND {_ALLOC_IN_MODE}"),
             "failed_payouts": await _scalar(
                 db,
-                """SELECT (SELECT count(*) FROM sponsorship_allocations WHERE payout_error IS NOT NULL AND status <> 'paid_out')
-                        + (SELECT count(*) FROM marketplace_jobs WHERE payment_error IS NOT NULL
+                f"""SELECT (SELECT count(*) FROM sponsorship_allocations WHERE payout_error IS NOT NULL AND status <> 'paid_out'
+                           AND {_ALLOC_IN_MODE})
+                        + (SELECT count(*) FROM marketplace_jobs WHERE payment_error IS NOT NULL AND {_JOB_IN_MODE}
                            AND status NOT IN ('released', 'refunded', 'cancelled', 'expired', 'declined'))""",
             ),
             "sweep_stale_minutes": int(sweep_minutes) if sweep_minutes is not None and sweep_minutes > sweep_health.STALE_AFTER_MIN else None,
@@ -179,10 +187,10 @@ async def build_digest(db: AsyncSession, days: int) -> dict:
         },
         "marketplace": {
             "new_jobs": await _scalar(
-                db, "SELECT count(*) FROM marketplace_jobs WHERE created_at > now() - make_interval(days => :d)", **w
+                db, f"SELECT count(*) FROM marketplace_jobs WHERE {_JOB_IN_MODE} AND created_at > now() - make_interval(days => :d)", **w
             ),
             "jobs_completed": await _scalar(
-                db, "SELECT count(*) FROM marketplace_jobs WHERE completed_at > now() - make_interval(days => :d)", **w
+                db, f"SELECT count(*) FROM marketplace_jobs WHERE {_JOB_IN_MODE} AND completed_at > now() - make_interval(days => :d)", **w
             ),
             "new_cleaners": await _scalar(
                 db, "SELECT count(*) FROM cleaner_profiles WHERE created_at > now() - make_interval(days => :d)", **w
@@ -190,15 +198,15 @@ async def build_digest(db: AsyncSession, days: int) -> dict:
             "cleaner_applications": await _scalar(
                 db, "SELECT count(*) FROM cleaner_profiles WHERE status = 'pending_review'"
             ),
-            "disputed_jobs": await _scalar(db, "SELECT count(*) FROM marketplace_jobs WHERE status = 'disputed'"),
+            "disputed_jobs": await _scalar(db, f"SELECT count(*) FROM marketplace_jobs WHERE status = 'disputed' AND {_JOB_IN_MODE}"),
             "safety_reports": await _scalar(
                 db, "SELECT count(*) FROM marketplace_reports WHERE status = 'open' AND kind = 'safety'"
             ),
             "held_jobs": held.n,
             "held_cents": int(held.total),
-            "awaiting_release": await _scalar(db, "SELECT count(*) FROM marketplace_jobs WHERE status = 'completed'"),
+            "awaiting_release": await _scalar(db, f"SELECT count(*) FROM marketplace_jobs WHERE status = 'completed' AND {_JOB_IN_MODE}"),
             "overdue_release": await _scalar(
-                db, "SELECT count(*) FROM marketplace_jobs WHERE status = 'completed' AND release_after < now()"
+                db, f"SELECT count(*) FROM marketplace_jobs WHERE status = 'completed' AND release_after < now() AND {_JOB_IN_MODE}"
             ),
             "new_strikes": await _scalar(
                 db, "SELECT count(*) FROM marketplace_strikes WHERE created_at > now() - make_interval(days => :d)", **w
