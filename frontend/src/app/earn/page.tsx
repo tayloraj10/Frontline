@@ -14,7 +14,7 @@ import MoneySupport from "@/components/ui/MoneySupport";
 import PayoutSetupCard from "./PayoutSetupCard";
 import DailyLimitNote from "@/components/billing/DailyLimitNote";
 import { getSponsorBusinesses } from "@/lib/sponsorBusinesses";
-import { canManageMoney } from "@/lib/adminRoles";
+import { canManageMoney, staffPassesGate } from "@/lib/adminRoles";
 import { getMarketplaceAccess, mkFetch } from "@/lib/marketplace.server";
 import MarketplaceHome from "@/components/marketplace/MarketplaceHome";
 import ActiveJobView from "@/components/marketplace/ActiveJobView";
@@ -38,7 +38,8 @@ export default async function SponsorshipsPage() {
   const isAdmin = !!profile?.is_admin;
   // Logged-out visitors can look around once payments are live for everyone; actions stay locked.
   if (!user && !(paymentsGate.preview && paymentsGate.enabled)) redirect("/login");
-  if (user && !rewardsVisible(paymentsGate, isAdmin, !!profile?.rewards_beta)) redirect("/");
+  const staff = user ? await staffPassesGate(paymentsGate, user.id, isAdmin) : false;
+  if (user && !rewardsVisible(paymentsGate, staff, !!profile?.rewards_beta)) redirect("/");
 
   const [businessOptions, { allowed: hireOn }, moneyAdmin] = await Promise.all([
     user ? getSponsorBusinesses(supabase, user.id) : Promise.resolve([]),

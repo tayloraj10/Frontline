@@ -13,6 +13,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.services import payments as payments_service
+from app.services import stripe_mode
 from app.services.game_settings import get_game_settings
 
 DEFAULT_CEILING_USD = 200
@@ -59,23 +60,26 @@ async def weekly_earned_breakdown(db: AsyncSession, user_id: UUID) -> dict[str, 
     """
     spons = (
         await db.execute(
-            text("""
+            text(f"""
                 SELECT
-                  COALESCE(SUM(amount_cents) FILTER (WHERE status IN ('approved', 'paid_out')), 0),
-                  COALESCE(SUM(amount_cents) FILTER (WHERE status = 'pending_review'), 0)
-                FROM sponsorship_allocations
-                WHERE user_id = :u AND status <> 'rejected' AND created_at > now() - interval '7 days'
+                  COALESCE(SUM(a.amount_cents) FILTER (WHERE a.status IN ('approved', 'paid_out')), 0),
+                  COALESCE(SUM(a.amount_cents) FILTER (WHERE a.status = 'pending_review'), 0)
+                FROM sponsorship_allocations a
+                JOIN sponsorships s ON s.id = a.sponsorship_id
+                WHERE a.user_id = :u AND a.status <> 'rejected' AND a.created_at > now() - interval '7 days'
+                  AND s.livemode = {stripe_mode.livemode_sql()}
             """),
             {"u": str(user_id)},
         )
     ).one()
     jobs = (
         await db.execute(
-            text("""
+            text(f"""
                 WITH j AS (
                   SELECT status, price_cents - CASE WHEN fee_on_top THEN 0 ELSE COALESCE(platform_fee_cents, 0) END AS pay
                   FROM marketplace_jobs
                   WHERE cleaner_id = :u AND accepted_at > now() - interval '7 days'
+                    AND livemode = {stripe_mode.livemode_sql()}
                     AND status IN ('accepted', 'in_progress', 'completed', 'confirmed', 'released')
                 )
                 SELECT
@@ -135,9 +139,11 @@ async def group_weekly_earned_cents(db: AsyncSession, group_id: UUID) -> int:
     return int(
         (
             await db.execute(
-                text("""
-                    SELECT COALESCE(SUM(amount_cents), 0) FROM sponsorship_allocations
-                    WHERE group_id = :g AND status <> 'rejected' AND NOT is_direct AND created_at > now() - interval '7 days'
+                text(f"""
+                    SELECT COALESCE(SUM(a.amount_cents), 0) FROM sponsorship_allocations a
+                    JOIN sponsorships s ON s.id = a.sponsorship_id
+                    WHERE a.group_id = :g AND a.status <> 'rejected' AND NOT a.is_direct
+                      AND a.created_at > now() - interval '7 days' AND s.livemode = {stripe_mode.livemode_sql()}
                 """),
                 {"g": str(group_id)},
             )

@@ -421,7 +421,7 @@ async def release_sponsorship(db: AsyncSession, sponsorship_id: UUID, released_b
 
 
 async def list_sponsorships(db: AsyncSession, status: str | None = None) -> list[dict]:
-    query = """
+    query = f"""
         SELECT
             s.id, s.sponsor_type, s.sponsor_user_id, s.sponsor_business_id,
             s.target_type, s.target_cleanup_id, s.target_geo_unit_id,
@@ -439,7 +439,8 @@ async def list_sponsorships(db: AsyncSession, status: str | None = None) -> list
         LEFT JOIN cleanups c ON c.id = s.target_cleanup_id
         LEFT JOIN geo_units gu ON gu.id = s.target_geo_unit_id
         LEFT JOIN groups tg ON tg.id = s.target_group_id
-        WHERE (CAST(:status AS text) IS NULL OR s.status = CAST(:status AS text))
+        WHERE s.livemode = {stripe_mode.livemode_sql()}
+          AND (CAST(:status AS text) IS NULL OR s.status = CAST(:status AS text))
         ORDER BY s.created_at DESC
         LIMIT 200
     """
@@ -461,7 +462,7 @@ async def list_my_sponsorships(db: AsyncSession, user_id: UUID) -> list[dict]:
                 FROM sponsorships s
                 LEFT JOIN sponsorships p ON p.id = s.topup_of
                 LEFT JOIN groups tg ON tg.id = s.target_group_id
-                WHERE s.status <> 'pending_funding'
+                WHERE s.status <> 'pending_funding' AND s.livemode = {stripe_mode.livemode_sql()}
                   AND (s.sponsor_user_id = :u
                        OR s.sponsor_business_id IN (SELECT b.id FROM partner_businesses b WHERE b.created_by = :u))
                 ORDER BY s.created_at DESC
@@ -503,7 +504,7 @@ async def create_topup_checkout_session(
         raise ValueError(max_payment_message(max_cents, "addition"))
     parent = (
         await db.execute(
-            text("""
+            text(f"""
                 SELECT id, model, target_type, status, open_to_additions, topup_of,
                        site_label, site_radius_meters, area_name, area_source,
                        ST_AsEWKT(area_geometry) AS area_wkt,

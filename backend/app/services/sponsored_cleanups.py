@@ -1019,12 +1019,13 @@ async def list_my_claims(db: AsyncSession, user_id: UUID) -> list[dict]:
     """The caller's finished-but-unreviewed cleanups, so they can add photos if a reviewer asks."""
     rows = (
         await db.execute(
-            text("""
+            text(f"""
                 SELECT c.id AS claim_id, c.sponsorship_id, s.site_label, a.status AS allocation_status, a.amount_cents
                 FROM sponsorship_site_claims c
                 JOIN sponsorships s ON s.id = c.sponsorship_id
                 JOIN sponsorship_allocations a ON a.claim_id = c.id
                 WHERE c.user_id = :u AND c.status = 'submitted' AND a.status = 'pending_review'
+                  AND s.livemode = {stripe_mode.livemode_sql()}
                 ORDER BY c.created_at DESC LIMIT 20
             """),
             {"u": str(user_id)},
@@ -1043,7 +1044,7 @@ async def list_my_claim_history(db: AsyncSession, user_id: UUID) -> list[dict]:
     Group area events are paid to the group, so they are not here (they belong on the group page)."""
     rows = (
         await db.execute(
-            text("""
+            text(f"""
                 SELECT c.id AS claim_id, c.sponsorship_id, c.status AS claim_status, c.claimed_at,
                        s.site_label, a.status AS allocation_status, a.amount_cents, a.paid_out_at, a.reject_reason
                 FROM sponsorship_site_claims c
@@ -1052,7 +1053,7 @@ async def list_my_claim_history(db: AsyncSession, user_id: UUID) -> list[dict]:
                     SELECT status, amount_cents, paid_out_at, reject_reason
                     FROM sponsorship_allocations WHERE claim_id = c.id ORDER BY created_at DESC LIMIT 1
                 ) a ON true
-                WHERE c.user_id = :u
+                WHERE c.user_id = :u AND s.livemode = {stripe_mode.livemode_sql()}
                 ORDER BY c.claimed_at DESC LIMIT 200
             """),
             {"u": str(user_id)},
@@ -1492,7 +1493,7 @@ async def release_claim(db: AsyncSession, sponsorship_id: UUID, user_id: UUID) -
 async def list_allocations(db: AsyncSession, status: str | None = None) -> list[dict]:
     rows = (
         await db.execute(
-            text("""
+            text(f"""
                 SELECT a.id, a.sponsorship_id, a.amount_cents, a.status, a.created_at,
                        a.reviewed_at, a.reject_reason, a.paid_out_at, a.payout_error, a.stripe_transfer_id,
                        a.user_id, p.display_name AS user_name, p.username,
@@ -1524,7 +1525,8 @@ async def list_allocations(db: AsyncSession, status: str | None = None) -> list[
                 LEFT JOIN profiles p ON p.id = a.user_id
                 LEFT JOIN groups g ON g.id = a.group_id
                 LEFT JOIN sponsorship_site_claims cl ON cl.id = a.claim_id
-                WHERE (CAST(:status AS text) IS NULL OR a.status = CAST(:status AS text))
+                WHERE s.livemode = {stripe_mode.livemode_sql()}
+                  AND (CAST(:status AS text) IS NULL OR a.status = CAST(:status AS text))
                 ORDER BY a.created_at DESC
                 LIMIT 200
             """),
@@ -1701,13 +1703,13 @@ async def list_group_earnings(db: AsyncSession, group_id: UUID) -> dict:
     Admin-only at the route. Gifts are final on payment, so they count as received."""
     ev = (
         await db.execute(
-            text("""
+            text(f"""
                 SELECT a.id, a.amount_cents, a.status, a.paid_out_at, a.reject_reason, a.created_at,
                        s.site_label, s.area_name, c.title AS event_title, c.scheduled_start
                 FROM sponsorship_allocations a
                 JOIN sponsorships s ON s.id = a.sponsorship_id
                 LEFT JOIN cleanups c ON c.id = a.cleanup_id
-                WHERE a.group_id = :g
+                WHERE a.group_id = :g AND s.livemode = {stripe_mode.livemode_sql()}
                 ORDER BY a.created_at DESC LIMIT 200
             """),
             {"g": str(group_id)},
@@ -1715,11 +1717,11 @@ async def list_group_earnings(db: AsyncSession, group_id: UUID) -> dict:
     ).mappings().all()
     upcoming = (
         await db.execute(
-            text("""
+            text(f"""
                 SELECT c.id, c.title, c.scheduled_start, c.created_at, s.site_label, s.area_name
                 FROM cleanups c
                 JOIN sponsorships s ON s.id = c.sponsorship_id
-                WHERE c.group_id = :g AND c.status <> 'cancelled'
+                WHERE c.group_id = :g AND c.status <> 'cancelled' AND s.livemode = {stripe_mode.livemode_sql()}
                   AND NOT EXISTS (SELECT 1 FROM sponsorship_allocations a WHERE a.cleanup_id = c.id AND a.group_id = :g)
                 ORDER BY c.scheduled_start DESC NULLS LAST LIMIT 50
             """),
@@ -1728,13 +1730,14 @@ async def list_group_earnings(db: AsyncSession, group_id: UUID) -> dict:
     ).mappings().all()
     gifts = (
         await db.execute(
-            text("""
+            text(f"""
                 SELECT s.id, s.amount_cents, s.message, s.created_at,
                        COALESCE(pr.display_name, pr.username, pb.name, 'Someone') AS giver
                 FROM sponsorships s
                 LEFT JOIN profiles pr ON pr.id = s.sponsor_user_id
                 LEFT JOIN partner_businesses pb ON pb.id = s.sponsor_business_id
                 WHERE s.model = 'group_support' AND s.target_group_id = :g
+                  AND s.livemode = {stripe_mode.livemode_sql()}
                   AND s.status IN ('funded', 'released', 'exhausted')
                 ORDER BY s.created_at DESC LIMIT 200
             """),

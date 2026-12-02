@@ -9,6 +9,7 @@ import { getPaymentsGate } from "@/lib/gameSettings.server";
 import { paymentsVisible, rewardsVisible } from "@/lib/paymentsVisibility";
 import PayoutSetupCard from "@/app/earn/PayoutSetupCard";
 import { getPlusEntitlement } from "@/lib/plus.server";
+import { staffPassesGate } from "@/lib/adminRoles";
 
 interface Props {
   params: Promise<{ slug: string }>;
@@ -44,8 +45,9 @@ export default async function GroupEditPage({ params }: Props) {
   }
 
   const paymentsGate = await getPaymentsGate();
-  const showPayouts = rewardsVisible(paymentsGate, isSiteAdmin, Boolean(profileData?.rewards_beta));
-  const isPlusGroup = paymentsVisible(paymentsGate, isSiteAdmin)
+  const staff = await staffPassesGate(paymentsGate, user.id, isSiteAdmin);
+  const showPayouts = rewardsVisible(paymentsGate, staff, Boolean(profileData?.rewards_beta));
+  const isPlusGroup = paymentsVisible(paymentsGate, staff)
     ? (await getPlusEntitlement("group", groupData.id)).has_premium
     : false;
 

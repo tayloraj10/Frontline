@@ -1847,48 +1847,49 @@ async def admin_overview(db: AsyncSession) -> dict:
     held = (
         await db.execute(
             text(
-                """SELECT count(*) n, coalesce(sum(price_cents), 0) total FROM marketplace_jobs WHERE hold_status = 'held'"""
+                f"""SELECT count(*) n, coalesce(sum(price_cents), 0) total FROM marketplace_jobs
+                    WHERE hold_status = 'held' AND livemode = {stripe_mode.livemode_sql()}"""
             )
         )
     ).mappings().first()
     disputed = (
         await db.execute(
             text(
-                """SELECT j.id, j.title, j.price_cents, j.created_at,
+                f"""SELECT j.id, j.title, j.price_cents, j.created_at,
                           cu.username AS customer_username, cl.username AS cleaner_username,
                           (SELECT r.details FROM marketplace_reports r
                             WHERE r.job_id = j.id AND r.kind = 'dispute' ORDER BY r.created_at DESC LIMIT 1) AS details
                    FROM marketplace_jobs j JOIN profiles cu ON cu.id = j.customer_id
                    LEFT JOIN profiles cl ON cl.id = j.cleaner_id
-                   WHERE j.status = 'disputed' ORDER BY j.created_at"""
+                   WHERE j.status = 'disputed' AND j.livemode = {stripe_mode.livemode_sql()} ORDER BY j.created_at"""
             )
         )
     ).mappings().all()
     awaiting = (
         await db.execute(
             text(
-                """SELECT j.id, j.title, j.price_cents, j.completed_at, j.release_after, j.payment_error,
+                f"""SELECT j.id, j.title, j.price_cents, j.completed_at, j.release_after, j.payment_error,
                           cu.username AS customer_username, cl.username AS cleaner_username
                    FROM marketplace_jobs j JOIN profiles cu ON cu.id = j.customer_id
                    LEFT JOIN profiles cl ON cl.id = j.cleaner_id
-                   WHERE j.status = 'completed' ORDER BY j.completed_at"""
+                   WHERE j.status = 'completed' AND j.livemode = {stripe_mode.livemode_sql()} ORDER BY j.completed_at"""
             )
         )
     ).mappings().all()
     flagged = (
         await db.execute(
             text(
-                """SELECT m.id, m.job_id, m.body, m.flag_reason, m.created_at, p.username AS sender, j.title
+                f"""SELECT m.id, m.job_id, m.body, m.flag_reason, m.created_at, p.username AS sender, j.title
                    FROM marketplace_messages m JOIN profiles p ON p.id = m.sender_id
                    JOIN marketplace_jobs j ON j.id = m.job_id
-                   WHERE m.flag_reason IS NOT NULL AND m.reviewed_at IS NULL ORDER BY m.created_at DESC LIMIT 50"""
+                   WHERE m.flag_reason IS NOT NULL AND m.reviewed_at IS NULL AND j.livemode = {stripe_mode.livemode_sql()} ORDER BY m.created_at DESC LIMIT 50"""
             )
         )
     ).mappings().all()
     chats = (
         await db.execute(
             text(
-                """SELECT j.id AS job_id, j.title, cu.username AS customer_username, cl.username AS cleaner_username,
+                f"""SELECT j.id AS job_id, j.title, cu.username AS customer_username, cl.username AS cleaner_username,
                           count(*) AS messages, max(m.created_at) AS last_at
                    FROM marketplace_messages m JOIN marketplace_jobs j ON j.id = m.job_id
                    JOIN profiles cu ON cu.id = j.customer_id LEFT JOIN profiles cl ON cl.id = j.cleaner_id
@@ -1911,12 +1912,13 @@ async def admin_overview(db: AsyncSession) -> dict:
     ).mappings().all()
     track_review = (
         await db.execute(
+                   WHERE j.livemode = {stripe_mode.livemode_sql()}
             text(
-                """SELECT j.id, j.title, j.status, j.started_at, j.completed_at, j.track_flag_reason,
+                f"""SELECT j.id, j.title, j.status, j.started_at, j.completed_at, j.track_flag_reason,
                           cl.username AS cleaner_username,
                           EXTRACT(EPOCH FROM (j.completed_at - j.started_at))::int AS worked_seconds
                    FROM marketplace_jobs j LEFT JOIN profiles cl ON cl.id = j.cleaner_id
-                   WHERE j.track_flagged = true ORDER BY j.completed_at DESC NULLS LAST LIMIT 30"""
+                   WHERE j.track_flagged = true AND j.livemode = {stripe_mode.livemode_sql()} ORDER BY j.completed_at DESC NULLS LAST LIMIT 30"""
             )
         )
     ).mappings().all()

@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getPaymentsGate } from "@/lib/gameSettings.server";
 import { rewardsVisible } from "@/lib/paymentsVisibility";
+import { staffPassesGate } from "@/lib/adminRoles";
 
 /**
  * Marketplace visibility follows the rest of payments v2: the payments gate (admin preview or
@@ -28,7 +29,8 @@ export async function getMarketplaceAccess() {
     supabase.schema("public").from("game_settings").select("value").eq("key", "marketplace_enabled").maybeSingle(),
   ]);
   const isAdmin = !!profile?.is_admin;
-  const allowed = rewardsVisible(gate, isAdmin, !!profile?.rewards_beta) && setting?.value === 1;
+  const staff = await staffPassesGate(gate, user.id, isAdmin);
+  const allowed = rewardsVisible(gate, staff, !!profile?.rewards_beta) && setting?.value === 1;
   return { user, isAdmin, allowed };
 }
 

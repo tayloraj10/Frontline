@@ -20,6 +20,7 @@ import PlusImpactCard, { type RecapMonth } from "./PlusImpactCard";
 import GroupAvatarLightbox from "@/components/groups/GroupAvatarLightbox";
 import { PageShell } from "@/components/ui/PageShell";
 import ProgressBar from "@/components/ui/ProgressBar";
+import { staffPassesGate } from "@/lib/adminRoles";
 
 const WEEKLY_GOAL = 1;
 const CLEANUP_TYPES = new Set(["cleanup", "cleanup_event_checkin"]);
@@ -107,7 +108,7 @@ export default async function UserProfilePage({ params }: Props) {
     getPaymentsGate(),
   ]);
   const isSiteAdmin = !!viewerAdminCheck?.is_admin;
-  const canSeePayments = paymentsVisible(paymentsGate, isSiteAdmin);
+  const canSeePayments = paymentsVisible(paymentsGate, currentUser ? await staffPassesGate(paymentsGate, currentUser.id, isSiteAdmin) : false);
   const mkAccess = isOwn ? await getMarketplaceAccess() : null;
   const mkMe = mkAccess?.allowed ? await mkFetch<MeStatus>(currentUser!.id, mkAccess.isAdmin, "/me").catch(() => null) : null;
   const cleanerStatus = mkMe?.cleaner_profile?.status ?? null;
