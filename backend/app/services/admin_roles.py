@@ -45,3 +45,10 @@ async def list_roles(db: AsyncSession, user_id: UUID) -> list[str]:
         {"user_id": str(user_id)},
     )
     return [row.role for row in result.fetchall()]
+
+
+async def can_see_house_tag(db: AsyncSession, viewer_id: UUID | None) -> bool:
+    """Who sees the "Frontline funded" tag. Everyone, including logged-out visitors.
+    To limit it to payments admins again, return has_admin_role(db, viewer_id, "payments_admin")
+    (and False when viewer_id is None); every read path goes through here."""
+    return True

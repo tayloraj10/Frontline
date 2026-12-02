@@ -47,6 +47,8 @@ class CreateSponsorshipCheckoutRequest(BaseModel):
     open_to_additions: bool = True
     # site / group_area: optional go-live time. Plus members see it one lead window earlier.
     starts_at: datetime | None = None
+    # Admin only: fund from the Frontline balance instead of a card. No Checkout, no service fee.
+    house_funded: bool = False
 
     @model_validator(mode="after")
     def _check_one_of(self):
@@ -116,6 +118,8 @@ async def create_checkout_session(
     user: CurrentUser = Depends(require_user),
     db: AsyncSession = Depends(get_db),
 ):
+    if payload.house_funded and not await has_admin_role(db, user.id, "payments_admin"):
+        raise HTTPException(403, "Only a payments admin can fund from the Frontline balance.")
     # The sponsor is the signed-in user, or an active business they created or administer.
     if payload.sponsor_type == "business":
         if not await _is_business_member(db, user.id, payload.sponsor_business_id):
@@ -162,6 +166,7 @@ async def create_checkout_session(
             target_group_id=payload.target_group_id,
             open_to_additions=payload.open_to_additions,
             starts_at=payload.starts_at,
+            house_funded_by=user.id if payload.house_funded else None,
         )
     except sponsorships_service.AmountLimitError as e:
         raise HTTPException(400, str(e)) from e
@@ -177,6 +182,7 @@ class TopUpRequest(BaseModel):
     message: str | None = None
     success_url: str
     cancel_url: str
+    house_funded: bool = False
 
 
 @router.post("/{sponsorship_id}/top-up", dependencies=[Depends(limit_money)])
@@ -187,6 +193,8 @@ async def top_up_sponsorship(
     db: AsyncSession = Depends(get_db),
 ):
     """Add money onto a funded site or area whose sponsor left it open to additions."""
+    if payload.house_funded and not await has_admin_role(db, user.id, "payments_admin"):
+        raise HTTPException(403, "Only a payments admin can fund from the Frontline balance.")
     try:
         url = await sponsorships_service.create_topup_checkout_session(
             db,
@@ -196,6 +204,7 @@ async def top_up_sponsorship(
             message=(payload.message or "").strip()[:280] or None,
             success_url=payload.success_url,
             cancel_url=payload.cancel_url,
+            house_funded_by=user.id if payload.house_funded else None,
         )
     except ValueError as e:
         raise HTTPException(400, str(e)) from e

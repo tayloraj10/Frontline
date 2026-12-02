@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 import { ArrowLeft } from "lucide-react";
 import Badge from "@/components/ui/Badge";
+import HouseTag from "@/components/ui/HouseTag";
 import { Card } from "@/components/ui/Card";
 import { Section } from "@/components/ui/PageShell";
 import AddToSiteButton from "@/components/sponsorships/AddToSiteButton";
@@ -20,6 +21,7 @@ interface Area {
   payout_rule: PayoutRule;
   remaining_cents: number;
   open_to_additions?: boolean;
+  house_funded?: boolean;
   contributors?: Contributor[];
   is_mine?: boolean;
   early_access?: boolean;
@@ -95,6 +97,7 @@ export default function AreaDetail({ id, loggedIn }: { id: string; loggedIn: boo
           </div>
           <div className="flex shrink-0 flex-col items-end gap-1">
             <Badge variant="info">Group area</Badge>
+            <HouseTag show={area.house_funded} />
             <span className="text-xs text-zinc-500">{usd(area.remaining_cents)} left</span>
           </div>
         </div>

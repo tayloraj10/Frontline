@@ -3,6 +3,7 @@ import CardOnFile, { type CardStatus } from "@/components/marketplace/CardOnFile
 import JobForm from "@/components/marketplace/JobForm";
 import { PageHeader } from "@/components/ui/PageShell";
 import type { CleanerCard, MeStatus } from "@/lib/marketplace";
+import { canManageMoney } from "@/lib/adminRoles";
 import { mkFetch, requireMarketplace } from "@/lib/marketplace.server";
 
 export default async function PostJobPage({ searchParams }: { searchParams: Promise<{ cleaner?: string }> }) {
@@ -10,6 +11,7 @@ export default async function PostJobPage({ searchParams }: { searchParams: Prom
   const { user, isAdmin } = await requireMarketplace();
   const me = await mkFetch<MeStatus>(user.id, isAdmin, "/me");
   const card = await mkFetch<CardStatus>(user.id, isAdmin, "/payments/card").catch((): CardStatus => ({ has_card: true }));
+  const houseAdmin = await canManageMoney(user.id, isAdmin);
   const returnPath = cleanerId ? `/fund/post?cleaner=${encodeURIComponent(cleanerId)}` : "/fund/post";
   const pricing = await mkFetch<{ fee_percent: number; min_price_cents: number }>(user.id, isAdmin, "/pricing");
   const cleaner = cleanerId ? await mkFetch<CleanerCard>(user.id, isAdmin, `/cleaners/${cleanerId}`).catch(() => null) : null;
@@ -25,11 +27,11 @@ export default async function PostJobPage({ searchParams }: { searchParams: Prom
             : "Describe the work and set your price. A cleaner nearby takes it, and payment is held only once one does."
         }
       />
-      {!card.has_card ? (
+      {!card.has_card && !houseAdmin ? (
         <AddCardPrompt returnPath={returnPath} />
       ) : (
       <>
-      <CardOnFile card={card} returnPath={returnPath} className="mb-4" />
+      {card.has_card && <CardOnFile card={card} returnPath={returnPath} className="mb-4" />}
       <JobForm
         cleaner={cleaner ? { user_id: cleaner.user_id, username: cleaner.username, rate_type: cleaner.rate_type, rate_cents: cleaner.rate_cents } : undefined}
         services={cleaner ? cleaner.services : me.job_types}

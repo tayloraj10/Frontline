@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import Badge from "@/components/ui/Badge";
+import HouseTag from "@/components/ui/HouseTag";
 import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/PageShell";
 import MyClaims, { type MyClaim } from "./MyClaims";
@@ -111,6 +112,7 @@ export default function JobsList({
                     <div className="flex flex-wrap items-center gap-1.5 text-xs text-zinc-500">
                       <CategoryChip type={j.job_type} />
                       <SizeBadge size={j.size} />
+                      <HouseTag show={j.house_funded} />
                       <span>{TIME_MODE_LABELS[j.time_mode]}</span>
                       <span>{whenLabel(j)}</span>
                       <span className="ml-auto font-bold text-sky-300">{usd(j.price_cents)}</span>

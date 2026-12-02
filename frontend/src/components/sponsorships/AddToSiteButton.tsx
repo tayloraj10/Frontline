@@ -11,6 +11,7 @@ import ServiceFeeBreakdown, {
   useServiceFee,
 } from "@/components/billing/ServiceFeeBreakdown";
 import { usd } from "@/lib/sponsorshipPools";
+import { useHouseFunding } from "@/lib/useHouseFunding";
 
 /**
  * "Add money to this site" for a funded site or area whose sponsor left it open to
@@ -21,6 +22,8 @@ export default function AddToSiteButton({ id, label, autoOpen = false, successPa
   const [open, setOpen] = useState(autoOpen);
   const [dollars, setDollars] = useState("10");
   const [busy, setBusy] = useState(false);
+  const houseAllowed = useHouseFunding();
+  const [houseFunded, setHouseFunded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const feePercent = useServiceFee();
@@ -51,6 +54,7 @@ export default function AddToSiteButton({ id, label, autoOpen = false, successPa
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           amount_cents: cents,
+          house_funded: houseAllowed && houseFunded,
           success_url: `${window.location.origin}${successPath}`,
           cancel_url: window.location.href,
         }),
@@ -86,18 +90,26 @@ export default function AddToSiteButton({ id, label, autoOpen = false, successPa
         value={dollars}
         onChange={(e) => setDollars(e.target.value)}
       />
+      {houseAllowed && (
+        <label className="flex items-start gap-2 rounded-xl bg-violet-500/10 p-3 text-xs text-violet-100 ring-1 ring-inset ring-violet-400/20">
+          <input type="checkbox" className="mt-0.5 h-4 w-4 accent-violet-400" checked={houseFunded} onChange={(e) => setHouseFunded(e.target.checked)} />
+          <span>Fund from the Frontline balance. No card, no service fee. Paid from the Stripe balance.</span>
+        </label>
+      )}
+      {!(houseAllowed && houseFunded) && (
       <ServiceFeeBreakdown
         amountCents={amountCents}
         feePercent={feePercent}
         label="Goes into the pot"
         note="The service fee is added on top, so the whole amount goes to cleanups."
       />
+      )}
       <p className="text-xs text-zinc-500">If the sponsor removes this, you get back your share of what is left, fee included.</p>
       {error && <Note tone="warn">{error}</Note>}
       <div className="flex gap-2">
         <Button className="flex-1" loading={busy} onClick={go}>
           Add {usd(amountCents)}
-          {amountCents > 0 && ` (pay ${usd(amountCents + serviceFeeCents(amountCents, feePercent))})`}
+          {amountCents > 0 && !(houseAllowed && houseFunded) && ` (pay ${usd(amountCents + serviceFeeCents(amountCents, feePercent))})`}
         </Button>
         <Button variant="ghost" onClick={() => setOpen(false)}>
           Cancel

@@ -30,7 +30,8 @@ async def get_impact_summary(db: AsyncSession) -> dict:
                     COALESCE(SUM(amount_cents) FILTER (WHERE status IN ('funded', 'released', 'exhausted') AND model <> 'general'), 0)::bigint AS sponsored_cents,
                     COUNT(*) FILTER (WHERE status IN ('funded', 'released', 'exhausted') AND model <> 'general')::int AS sponsorship_count,
                     COALESCE(SUM(amount_cents) FILTER (WHERE status IN ('funded', 'released', 'exhausted') AND model = 'general'), 0)::bigint AS donated_cents,
-                    COUNT(*) FILTER (WHERE status IN ('funded', 'released', 'exhausted') AND model = 'general')::int AS donation_count
+                    COUNT(*) FILTER (WHERE status IN ('funded', 'released', 'exhausted') AND model = 'general')::int AS donation_count,
+                    COALESCE(SUM(amount_cents) FILTER (WHERE house_funded AND status IN ('funded', 'released', 'exhausted')), 0)::bigint AS house_funded_cents
                 FROM sponsorships
                 WHERE livemode = {stripe_mode.livemode_sql()}
             """)
@@ -127,6 +128,7 @@ async def get_impact_summary(db: AsyncSession) -> dict:
             "sponsorship_count": money.sponsorship_count,
             "donated_cents": money.donated_cents,
             "donation_count": money.donation_count,
+            "house_funded_cents": money.house_funded_cents,  # of which funded from the Frontline balance
             "monthly": [dict(r) for r in monthly],
             "active_supporters": supporters,
             "owed_to_cleaners_cents": ledger.owed_cents,

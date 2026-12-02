@@ -263,6 +263,7 @@ class JobIn(BaseModel):
     bag_dropoff_ok: bool = False  # customer is fine with the cleaner leaving bags at their place
     bag_dropoff_address: str | None = Field(default=None, max_length=300)
     bag_dropoff_note: str | None = Field(default=None, max_length=300)
+    house_funded: bool = False  # payments admins only: paid from the Frontline Stripe balance, no card
 
 
 @router.get("/pricing")

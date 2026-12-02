@@ -72,6 +72,8 @@ export interface SponsorshipPool {
   sponsorship_id: string | null;
   contributors?: PoolContributor[];
   my_contribution_cents?: number;
+  /** Paid in from the Frontline Stripe balance. Shown to everyone. */
+  house_funded_cents?: number;
   is_creator?: boolean;
   /** Jobs budget only. */
   balance_cents?: number;

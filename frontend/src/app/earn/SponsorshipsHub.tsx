@@ -5,6 +5,7 @@ import { useLimits } from "@/lib/useLimits";
 import { SPONSORED_CHANGED_EVENT } from "@/components/map/useSponsoredMapLayer";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import Badge, { type BadgeVariant } from "@/components/ui/Badge";
+import HouseTag from "@/components/ui/HouseTag";
 import Button from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import {
@@ -317,6 +318,7 @@ interface Sponsorship {
   /** Set on an Add money top-up: the site or area it added to. */
   topup_of?: string | null;
   refunded_cents?: number | null;
+  house_funded?: boolean;
   cancelled_at?: string | null;
   cancel_reason?: string | null;
   site_label?: string | null;
@@ -485,6 +487,7 @@ export default function SponsorshipsHub({
   const [amountDollars, setAmountDollars] = useState("50");
   const [message, setMessage] = useState("");
   const [openToAdditions, setOpenToAdditions] = useState(true);
+  const [houseFunded, setHouseFunded] = useState(false);
   // datetime-local value, empty means go live as soon as it is funded
   const [startsAt, setStartsAt] = useState("");
   const [step, setStep] = useState(0);
@@ -687,6 +690,7 @@ export default function SponsorshipsHub({
           amount_cents: amountCents,
           open_to_additions: openToAdditions,
           starts_at: scheduled ? scheduled.toISOString() : null,
+          house_funded: isAdmin && houseFunded,
           message: message || null,
           success_url: `${window.location.origin}/earn?checkout=success`,
           cancel_url: `${window.location.origin}/earn`,
@@ -1219,7 +1223,26 @@ export default function SponsorshipsHub({
                   </span>
                   . It is only paid out after the work is verified.
                 </p>
-                <ServiceFeeBreakdown amountCents={totalCents} feePercent={feePercent} />
+                {isAdmin && (
+                  <label className="flex items-start gap-2 rounded-2xl bg-violet-500/10 p-3 text-sm text-violet-100 ring-1 ring-inset ring-violet-500/30">
+                    <input
+                      type="checkbox"
+                      className="mt-1 size-4"
+                      checked={houseFunded}
+                      onChange={(e) => setHouseFunded(e.target.checked)}
+                    />
+                    <span>
+                      <span className="font-bold">Fund from the Frontline balance</span>
+                      <span className="block text-xs text-violet-200/80">
+                        Admin only. No card charge and no service fee. Paid out of the Stripe platform balance, so
+                        it needs enough available funds there.
+                      </span>
+                    </span>
+                  </label>
+                )}
+                {!(isAdmin && houseFunded) && (
+                  <ServiceFeeBreakdown amountCents={totalCents} feePercent={feePercent} />
+                )}
                 <ChoiceChips
                   value={sponsorMode}
                   onChange={(v) => {
@@ -1348,7 +1371,7 @@ export default function SponsorshipsHub({
                     loading={createLoading}
                     onClick={handleCreate}
                   >
-                    Continue to checkout
+                    {isAdmin && houseFunded ? "Fund from Frontline balance" : "Continue to checkout"}
                   </Button>
                 )}
               </div>
@@ -1505,6 +1528,11 @@ export default function SponsorshipsHub({
                         )}
                       {s.topup_of && (
                         <p className="mt-0.5 text-xs text-zinc-500">Add money top-up</p>
+                      )}
+                      {s.house_funded && (
+                        <p className="mt-1">
+                          <HouseTag show />
+                        </p>
                       )}
                       {!!s.refunded_cents && (
                         <p className="mt-0.5 text-xs text-zinc-400">

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { usePhotoViewer } from "@/components/marketplace/usePhotoViewer";
 import Badge from "@/components/ui/Badge";
+import HouseTag from "@/components/ui/HouseTag";
 import Button from "@/components/ui/Button";
 import LoginPrompt from "@/components/ui/LoginPrompt";
 import { Card } from "@/components/ui/Card";
@@ -147,6 +148,7 @@ export default function JobDetail({
           <CategoryInfoButton type={job.job_type} className="-ml-1.5" />
           <Badge variant="info">{TIME_MODE_LABELS[job.time_mode]}</Badge>
           <SizeBadge size={job.size} />
+          <HouseTag show={job.house_funded} />
         </div>
         {jobSize(job.size) && (
           <p className="text-xs text-zinc-400">

@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { PageShell, PageHeader, Section } from "@/components/ui/PageShell";
 import ProgressBar from "@/components/ui/ProgressBar";
 import Badge from "@/components/ui/Badge";
+import HouseTag from "@/components/ui/HouseTag";
 import { Card } from "@/components/ui/Card";
 import { daysLeft, describeRule, poolPlace, usd, type SponsorshipPool } from "@/lib/sponsorshipPools";
 import { getPool, requirePoolAccess } from "@/lib/sponsorshipPools.server";
@@ -91,6 +92,7 @@ export default async function PoolPage({ params }: { params: Promise<{ id: strin
           {pool.status === "closed" && <Badge variant="neutral">Closed, unspent money returned</Badge>}
           {pool.status === "expired" && <Badge variant="neutral">Missed its goal, refunded</Badge>}
           {pool.status === "cancelled" && <Badge variant="neutral">Cancelled, refunded</Badge>}
+          <HouseTag show={!!pool.house_funded_cents} cents={pool.house_funded_cents} />
         </p>
         <p className="mt-3 text-xs text-zinc-500">
           {pool.model === "group_area" ? "Area" : "Site"}: {poolPlace(pool)}. {planLine(pool)}

@@ -7,6 +7,7 @@ import { Field, Note, TextInput } from "@/components/ui/fields";
 import LoginPrompt from "@/components/ui/LoginPrompt";
 import { usd, type SponsorshipPool } from "@/lib/sponsorshipPools";
 import ServiceFeeBreakdown, { useServiceFee } from "@/components/billing/ServiceFeeBreakdown";
+import { useHouseFunding } from "@/lib/useHouseFunding";
 
 const PRESETS = [500, 1000, 2500, 5000];
 
@@ -22,6 +23,8 @@ export default function PoolActions({ pool, loggedIn = true }: { pool: Sponsorsh
   const [custom, setCustom] = useState("");
   const [busy, setBusy] = useState<"pay" | "cancel" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const houseAllowed = useHouseFunding();
+  const [houseFunded, setHouseFunded] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
   const remaining = pool.goal_cents - pool.raised_cents;
   const base = `/api/sponsorship-pools/${pool.id}`;
@@ -40,6 +43,7 @@ export default function PoolActions({ pool, loggedIn = true }: { pool: Sponsorsh
         method: "POST",
         body: JSON.stringify({
           amount_cents: amount,
+          house_funded: houseAllowed && houseFunded,
           success_url: `${window.location.origin}/fund/pools/${pool.id}?paid=1`,
           cancel_url: window.location.href,
         }),
@@ -100,12 +104,20 @@ export default function PoolActions({ pool, loggedIn = true }: { pool: Sponsorsh
           onChange={(e) => setCustom(e.target.value.replace(/[^0-9.]/g, ""))}
         />
       </Field>
+      {houseAllowed && (
+        <label className="flex items-start gap-2 rounded-xl bg-violet-500/10 p-3 text-xs text-violet-100 ring-1 ring-inset ring-violet-400/20">
+          <input type="checkbox" className="mt-0.5 h-4 w-4 accent-violet-400" checked={houseFunded} onChange={(e) => setHouseFunded(e.target.checked)} />
+          <span>Fund from the Frontline balance. No card, no service fee. Paid from the Stripe balance.</span>
+        </label>
+      )}
+      {!(houseAllowed && houseFunded) && (
       <ServiceFeeBreakdown
         amountCents={counted}
         feePercent={feePercent}
         label="Goes toward the goal"
         note="The service fee is added on top. If the goal is not met, you get everything back, fee included."
       />
+      )}
       {error && <Note tone="warn">{error}</Note>}
       <Button className="w-full" loading={busy === "pay"} onClick={pay}>
         Chip in
