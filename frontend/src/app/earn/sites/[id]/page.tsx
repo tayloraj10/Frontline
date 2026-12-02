@@ -5,7 +5,7 @@ import { rewardsVisible } from "@/lib/paymentsVisibility";
 import StripeTestBanner from "@/components/billing/StripeTestBanner";
 import { PageShell } from "@/components/ui/PageShell";
 import SiteDetail from "./SiteDetail";
-import { canManageMoney } from "@/lib/adminRoles";
+import { staffPassesGate } from "@/lib/adminRoles";
 
 export default async function SitePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -21,7 +21,7 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
   ]);
   // Same visibility rules as the Earn page: logged-out visitors can look once payments are public.
   if (!user && !(gate.preview && gate.enabled)) redirect("/login");
-  const staff = user ? await canManageMoney(user.id, !!profile?.is_admin) : false;
+  const staff = user ? await staffPassesGate(gate, user.id, !!profile?.is_admin) : false;
   if (user && !rewardsVisible(gate, staff, !!profile?.rewards_beta)) redirect("/");
   return (
     <PageShell>

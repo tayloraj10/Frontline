@@ -4,7 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getPaymentsGate } from "@/lib/gameSettings.server";
 import { rewardsVisible } from "@/lib/paymentsVisibility";
 import type { SponsorshipPool } from "@/lib/sponsorshipPools";
-import { canManageMoney } from "@/lib/adminRoles";
+import { staffPassesGate } from "@/lib/adminRoles";
 
 /**
  * Rewards-visible viewers only; mirrors the sponsorships page gate. Logged-out visitors can browse
@@ -22,7 +22,7 @@ export async function requirePoolAccess() {
     supabase.schema("public").from("profiles").select("is_admin, rewards_beta").eq("id", user.id).single(),
     getPaymentsGate(),
   ]);
-  const staff = await canManageMoney(user.id, !!profile?.is_admin);
+  const staff = await staffPassesGate(gate, user.id, !!profile?.is_admin);
   if (!rewardsVisible(gate, staff, !!profile?.rewards_beta)) redirect("/");
   return { user, isAdmin: !!profile?.is_admin };
 }

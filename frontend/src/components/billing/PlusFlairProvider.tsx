@@ -8,18 +8,28 @@ import { PlusFlairContextProvider } from "./PlusFlair";
 export default async function PlusFlairProvider({ children }: { children: React.ReactNode }) {
   let visible = false;
   try {
-    const supabase = await createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-    const [gate, adminRow, isPaymentsAdmin] = await Promise.all([
-      getPaymentsGate(),
-      user ? supabase.from("profiles").select("is_admin").eq("id", user.id).single() : Promise.resolve({ data: null }),
-      user ? hasPaymentsAdminRole(user.id) : Promise.resolve(false),
-    ]);
-    const isSiteAdmin = !!(adminRow.data as { is_admin?: boolean } | null)?.is_admin;
-    // Payments admins see payment flair like site admins. The role lookup runs in parallel above.
-    visible = paymentsVisible(gate, isSiteAdmin || isPaymentsAdmin);
+    const gate = await getPaymentsGate();
+    if (!gate.preview) {
+      // Preview switch off: nobody sees payments, so no per-user lookups.
+      visible = false;
+    } else if (gate.enabled) {
+      // Payments live for everyone: visible to all, so no per-user lookups.
+      visible = true;
+    } else {
+      // Admin-only phase: site admins and payments admins see it. Both lookups run in parallel.
+      const supabase = await createClient();
+      const {
+        data: { user },
+      } = await supabase.auth.getUser();
+      if (user) {
+        const [adminRow, isPaymentsAdmin] = await Promise.all([
+          supabase.from("profiles").select("is_admin").eq("id", user.id).single(),
+          hasPaymentsAdminRole(user.id),
+        ]);
+        const isSiteAdmin = !!(adminRow.data as { is_admin?: boolean } | null)?.is_admin;
+        visible = paymentsVisible(gate, isSiteAdmin || isPaymentsAdmin);
+      }
+    }
   } catch {
     visible = false;
   }

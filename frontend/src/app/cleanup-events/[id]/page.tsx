@@ -6,7 +6,7 @@ import { paymentsVisible } from "@/lib/paymentsVisibility";
 import CleanupEventDetail from "@/components/cleanups/CleanupEventDetail";
 import BackToCampaignButton from "@/components/ui/BackToCampaignButton";
 import SponsorshipWidget from "@/components/billing/SponsorshipWidget";
-import { canManageMoney } from "@/lib/adminRoles";
+import { staffPassesGate } from "@/lib/adminRoles";
 
 interface Props {
   params: Promise<{ id: string }>;
@@ -31,7 +31,7 @@ export default async function CleanupEventPage({ params }: Props) {
   ]);
   if (!event) notFound();
   const isSiteAdmin = adminProfile?.is_admin ?? false;
-  const paymentsStaff = user ? await canManageMoney(user.id, isSiteAdmin) : false;
+  const paymentsStaff = user ? await staffPassesGate(paymentsGate, user.id, isSiteAdmin) : false;
 
   return (
     <main className="max-w-xl lg:max-w-2xl mx-auto px-4 sm:px-6 py-10 w-full">

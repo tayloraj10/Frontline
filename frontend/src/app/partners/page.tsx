@@ -6,7 +6,7 @@ import { PageShell, PageHeader } from "@/components/ui/PageShell";
 import { createClient } from "@/lib/supabase/server";
 import PartnersBrowseClient, { type BrowseBusiness, type BrowseOffer } from "./PartnersBrowseClient";
 import BusinessApplyPrompt from "./BusinessApplyPrompt";
-import { canManageMoney } from "@/lib/adminRoles";
+import { staffPassesGate } from "@/lib/adminRoles";
 
 export default async function PartnersPage() {
   const supabase = await createClient();
@@ -42,9 +42,15 @@ export default async function PartnersPage() {
   ]);
 
   // Payments v2 entry points live here (rewards) rather than in the main nav.
-  const showPayments = user
-    ? rewardsVisible(await getPaymentsGate(), await canManageMoney(user.id, !!profileResult?.data?.is_admin), !!profileResult?.data?.rewards_beta)
-    : false;
+  const partnersGate = user ? await getPaymentsGate() : null;
+  const showPayments =
+    user && partnersGate
+      ? rewardsVisible(
+          partnersGate,
+          await staffPassesGate(partnersGate, user.id, !!profileResult?.data?.is_admin),
+          !!profileResult?.data?.rewards_beta
+        )
+      : false;
 
   const activeCampaignIds = new Set((activeCampaigns ?? []).map((c) => c.id));
   const businessIdsInActiveCampaign = new Set(

@@ -25,7 +25,7 @@ import GroupSponsorCard from "@/components/billing/GroupSponsorCard";
 import { getPlusEntitlement } from "@/lib/plus.server";
 import { PageShell } from "@/components/ui/PageShell";
 import type { Database } from "@/types/database";
-import { canManageMoney } from "@/lib/adminRoles";
+import { staffPassesGate } from "@/lib/adminRoles";
 
 type Group = Database["public"]["Tables"]["groups"]["Row"];
 type GroupMember = Database["public"]["Tables"]["group_members"]["Row"];
@@ -135,7 +135,7 @@ export default async function GroupProfilePage({ params }: Props) {
     getPaymentsGate(),
   ]);
   const isSiteAdmin = !!siteAdminCheck?.is_admin;
-  const staff = isAdmin && user ? await canManageMoney(user.id, isSiteAdmin) : isSiteAdmin;
+  const staff = isAdmin && user ? await staffPassesGate(paymentsGate, user.id, isSiteAdmin) : isSiteAdmin;
   const showPayoutBanner = isAdmin && rewardsVisible(paymentsGate, staff, Boolean(siteAdminCheck?.rewards_beta));
   const isPlusGroup = paymentsVisible(paymentsGate, staff) ? (await getPlusEntitlement("group", group.id)).has_premium : false;
 
