@@ -1638,8 +1638,6 @@ export default function CampaignPageClient({
         <BottomSheet
           open={!!openPanel && !pinPickerActive && !areaPickerActive && !routePickerActive}
           onClose={() => setOpenPanel(null)}
-          openExpanded
-          peekHeight={260}
           expandedHeight="72dvh"
           header={
             openPanel && <PanelTabs openPanel={openPanel} onSelect={setOpenPanel} userId={userId} onClose={() => setOpenPanel(null)} />
