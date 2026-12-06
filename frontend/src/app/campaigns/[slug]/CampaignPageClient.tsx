@@ -13,6 +13,8 @@ import BottomSheet from "@/components/ui/BottomSheet";
 import { MapBackButton, MapOverflowMenu } from "@/components/map/MapChrome";
 import { CAMPAIGN_TYPE_CONFIG } from "@/config/campaigns";
 import ConfirmModal from "@/components/ui/ConfirmModal";
+import MapChecklist from "@/components/onboarding/MapChecklist";
+import type { ChecklistAction } from "@/lib/onboardingChecklist";
 import type { SelectedArea } from "@/app/admin/EventAreaMapPicker";
 import { createClient } from "@/lib/supabase/client";
 import type { Database } from "@/types/database";
@@ -368,6 +370,8 @@ interface Props {
   cleanupEvents?: MapCleanupEvent[];
   focusCoords?: { latitude: number; longitude: number; zoom?: number } | null;
   focusEventId?: string | null;
+  /** From ?action=, used by onboarding checklist deep links. */
+  initialAction?: ChecklistAction | null;
   bagMetrics?: { small: number; large: number; pounds: number };
   contributionCount?: number;
   totalBags?: number;
@@ -933,6 +937,7 @@ export default function CampaignPageClient({
   cleanupEvents,
   focusCoords,
   focusEventId,
+  initialAction = null,
   bagMetrics = { small: 0, large: 0, pounds: 0 },
   contributionCount = 0,
   totalBags = 0,
@@ -1004,6 +1009,25 @@ export default function CampaignPageClient({
     return new URLSearchParams(window.location.search).get("track_event");
   });
   const [forceTrackMode, setForceTrackMode] = useState(false);
+
+  const checklistEnabled = campaign.slug === "trash-war" && !!userId;
+  const [pendingAction, setPendingAction] = useState<"log" | "report" | "route" | null>(
+    checklistEnabled && initialAction !== "claim" && initialAction !== "zips" ? initialAction : null,
+  );
+  const [showReportsSignal, setShowReportsSignal] = useState(checklistEnabled && initialAction === "claim" ? 1 : 0);
+  const [zipStatsSignal, setZipStatsSignal] = useState(checklistEnabled && initialAction === "zips" ? 1 : 0);
+  const runChecklistAction = (action: ChecklistAction) => {
+    setPendingAction(action === "claim" || action === "zips" ? null : action);
+    if (action === "claim") setShowReportsSignal((n) => n + 1);
+    if (action === "zips") setZipStatsSignal((n) => n + 1);
+  };
+  useEffect(() => {
+    // Drop the param so a refresh does not reopen the flow.
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has("action")) return;
+    url.searchParams.delete("action");
+    window.history.replaceState(null, "", url.toString());
+  }, []);
   useEffect(() => {
     if (!trackEventId) return;
     setPendingCleanupEventId(trackEventId);
@@ -1356,6 +1380,8 @@ export default function CampaignPageClient({
         userLocation={userLocation}
         focusCoords={focusCoords}
         focusEventId={focusEventId}
+        forceShowReportsSignal={showReportsSignal}
+        forceZipStatsSignal={zipStatsSignal}
         activeStyle={activeMapStyle}
         onStyleChange={setActiveMapStyle}
         nycNeighborhoodsVisible={nycNeighborhoodsVisible}
@@ -1528,6 +1554,14 @@ export default function CampaignPageClient({
         </div>
       )}
 
+      {checklistEnabled && !pinPickerActive && !areaPickerActive && !routePickerActive && (
+        <MapChecklist
+          onAction={runChecklistAction}
+          showClaimHint={showReportsSignal > 0}
+          refreshKey={`${newContribution?.key ?? ""}:${newReport?.key ?? ""}`}
+        />
+      )}
+
       {isHexBloom && !pinPickerActive && !areaPickerActive && (
         <div className="absolute left-[3.75rem] top-3 sm:top-[calc(var(--map-top,0px)+0.75rem)] z-10 flex flex-col gap-2">
           {activeEventsList.length > 0 && (
@@ -1631,6 +1665,8 @@ export default function CampaignPageClient({
       )}
 
       <ContributionPanel
+        pendingAction={pendingAction}
+        onPendingActionConsumed={() => setPendingAction(null)}
         campaignId={campaign.id}
         campaignContributionType={campaign.contribution_type}
         userId={userId}

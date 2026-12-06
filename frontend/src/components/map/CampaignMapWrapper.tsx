@@ -57,6 +57,8 @@ interface Props {
   cleanupRoutes?: CampaignCleanupRoute[];
   liveTrackingCoords?: [number, number][] | null;
   userId?: string | null;
+  forceShowReportsSignal?: number;
+  forceZipStatsSignal?: number;
 }
 
 const CampaignMap = dynamic(() => import("./CampaignMap"), {

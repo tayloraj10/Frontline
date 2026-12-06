@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { PageShell, PageHeader } from "@/components/ui/PageShell";
 import ProgressBar from "@/components/ui/ProgressBar";
+import ChecklistSection from "@/components/onboarding/ChecklistSection";
 
 export const metadata: Metadata = {
   title: "Achievements",
@@ -104,6 +105,7 @@ export default async function AchievementsPage() {
           </Link>
         }
       />
+      <ChecklistSection />
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_24rem] lg:items-start">
         <div className="grid min-w-0 gap-4 xl:grid-cols-2">
           {ladders.map((l) => <LadderCard key={l.key} ladder={l} />)}

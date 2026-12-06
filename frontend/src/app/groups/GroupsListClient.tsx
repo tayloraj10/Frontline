@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import GuideTarget from "@/components/onboarding/GuideTarget";
 import Link from "next/link";
 import ShareButton from "@/components/ShareButton";
 import PlusFlair from "@/components/billing/PlusFlair";
@@ -89,7 +90,7 @@ export default function GroupsListClient({
             const eventCount = upcomingEventCountByGroup[group.id] ?? 0;
             const isMember = memberSet.has(group.id);
 
-            return (
+            const card = (
               <div
                 key={group.id}
                 className="group relative overflow-hidden rounded-[20px] bg-zinc-900 p-5 shadow-elevation-1 ring-1 ring-inset ring-white/5 cursor-pointer transition-[background-color,transform,box-shadow] duration-200 hover:bg-zinc-800/70 hover:ring-emerald-500/30 hover:shadow-elevation-2 active:scale-[0.98] active:bg-zinc-800/70"
@@ -161,6 +162,12 @@ export default function GroupsListClient({
                   </div>
                 </div>
               </div>
+            );
+            if (group.id !== filtered[0].id) return card;
+            return (
+              <GuideTarget key={group.id} guide="join_group" note="Open a group like this one, then tap Join Group.">
+                {card}
+              </GuideTarget>
             );
           })}
         </div>

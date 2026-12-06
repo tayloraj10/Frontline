@@ -1,12 +1,31 @@
 # Onboarding Checklist: Scoping (2026-11-28)
 
-**Status: scoping only, nothing built.** Goal: give every user a "Getting started" checklist of real tasks that walks them through each major **Trash War** feature at least once (log a cleanup, report trash, go to a group event, redeem a reward, beat a claim-a-report timer, and so on). It turns the feature list into a to-do list, gives new users a next step after the Trash War walkthrough, and gives existing users a reason to try the features they have never touched.
+**Status (2026-12-02): Phase 1 code built, not yet run against a database or tested in a browser.** Phases 2 to 4 are not built. See "Phase 1 as built". Goal: give every user a "Getting started" checklist of real tasks that walks them through each major **Trash War** feature at least once (log a cleanup, report trash, go to a group event, redeem a reward, beat a claim-a-report timer, and so on). It turns the feature list into a to-do list, gives new users a next step after the Trash War walkthrough, and gives existing users a reason to try the features they have never touched.
 
 **Scope: Trash War only** (campaign slug `trash-war`). Every task happens in Trash War, and every "done" check is filtered to the Trash War campaign (e.g. a contribution or trash report only counts if its `campaign_id` is Trash War's). Touch Grass, Solarpunk, Earn/Hire/Impact and other campaigns are out of scope and get no checklist items. If other campaigns want a checklist later, the item registry below can take a `campaign_id`, but do not build that now.
 
 Related docs: `onboarding-ux-scoping-2026-09-24` (welcome tour, walkthroughs, help surfaces), `walkthroughs-scoping-2026-10-15`, `user-gamification-scoping-2026-10-17` (item 9 "First-cleanup guide" is folded into this doc), `community-challenges-scoping-2026-11-22`.
 
 Rules for everything here: app is in production, additive changes only, mobile-first, migrations are applied by the user (never Claude), seeding goes through the Seeder registry, tuning values live in `game_settings`.
+
+## Phase 1 as built (2026-12-02)
+
+- **Items (9):** log a cleanup, report trash (Tier 1); join a group, check in at a group event, log a route cleanup (Tier 2); claim a report in time, clean in 3 zip codes, build a 2 week streak, redeem a reward (Tier 3). Completion is derived from existing tables.
+- **Added 2026-12-05, to steer people to features they may not find:** route cleanup points at the Log button, then the Route tab (and Track, where available). Zip codes ("postcode areas" for UK users) shows "1 of 3" and opens the Layers panel and highlights the Zip codes button for the user to tap; only logged cleanups count, not event check-ins, and a route counts its one picked zip. Streak uses Monday-start UTC weeks (same as profile and leaderboard), stays done once earned, and links to the profile streak card.
+- **Later:** profile completion task, with an edit profile overhaul and completion status bar.
+- **Backend:** `services/onboarding_checklist.py` and `GET /api/campaigns/trash-war/onboarding-checklist`. No migration: nothing is stored.
+- **Surfaces:** slim left-edge rail on the Trash War map, one chip per section filled by its progress, that expands into the list (replaced the pill and card on 2026-12-05; can be hidden per device and turned back on in the Layers menu), full list on `/achievements`, teaser on `/campaigns`, `?action=log|report|claim|route|zips` deep links, "How it works" walkthrough links (labelled "Show me how" in the sketch below).
+
+- **"Go" points, it does not open (2026-12-05):** each task outlines the control to tap with a short green note. Map tasks use `?action=`; other pages use `?guide=<item key>` (`GuideTarget`). The group event task now lands on Groups (its old `/cleanup-events` link had no page).
+
+Differences from the sketch below:
+
+- Event availability is campaign-wide, not "within N km" (no stored user location).
+- No `game_settings` overrides yet.
+- No skipping (decided 2026-12-05). Skip mentions below are superseded.
+- Flagged reports do not count.
+- Claim availability includes expired claims.
+- The two `profiles` columns were not added.
 
 ## What already exists and gets reused
 

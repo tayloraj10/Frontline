@@ -35,6 +35,7 @@ Last updated: 2026-09-13.
 - Flag/report any other user-submitted photo (contribution map-marker photos, cleanup-event gallery photos, profile avatars) as inappropriate; auto-hides after the same flag-count threshold as problem reports.
 - Proximity "Log here" banner appears near an in-window, self-log-mode cleanup event (dismissible per session); suppressed entirely for organizer-total events.
 - View nearby partner-business offers and event hotspots plotted on the map.
+- **Getting started checklist** (`trash-war` only, signed-in users): nine real tasks (log a cleanup, report trash, join a group, check in at a group event, log a route cleanup, claim a report in time, clean in 3 zip codes or postcode areas, build a 2 week streak, redeem a reward), ticked off automatically from existing activity. Shown as a slim left-edge rail on the Trash War map that expands into the list, in full on `/achievements`, and as a teaser on `/campaigns`, with "Go" links that take the user to the right place and highlight what to tap with a short note, and "How it works" info links into the walkthrough. The map rail can be hidden and turned back on in the Layers menu. Tasks with nothing available are greyed out and left out of the total. No rewards yet.
 
 ### Cleanup Events
 - Browse a group's events; RSVP Going / Maybe / Can't go (blocked from Going once full).

@@ -17,6 +17,7 @@ import type { Feature, Point } from "geojson";
 import type { SelectedArea } from "@/app/admin/EventAreaMapPicker";
 import { getCleanupRoute, type CampaignCleanupRoute } from "@/lib/cleanupRoutes";
 import { formatPoints } from "@/lib/formatPoints";
+import { setChecklistHidden, useChecklistHidden, useChecklistRailAvailable } from "@/lib/onboardingChecklist";
 import { saveMapPosition } from "@/lib/mapPosition";
 import IconButton from "@/components/ui/IconButton";
 import ReportPhotoButton from "@/components/ReportPhotoButton";
@@ -503,6 +504,9 @@ interface Props {
   onUserLocationChange?: (coords: { latitude: number; longitude: number } | null) => void;
   onUserLocationError?: (code: number) => void;
   onGeolocateTrigger?: (trigger: () => boolean) => void;
+  /** Bump to turn the reports layer on. */
+  forceShowReportsSignal?: number;
+  forceZipStatsSignal?: number;
   nycNeighborhoodsVisible?: boolean;
 }
 
@@ -1940,6 +1944,8 @@ export default function CampaignMap({
   onUserLocationChange,
   onUserLocationError,
   onGeolocateTrigger,
+  forceShowReportsSignal = 0,
+  forceZipStatsSignal = 0,
   nycNeighborhoodsVisible = false,
 }: Props) {
   const isCollage = campaignType === "collage";
@@ -2003,6 +2009,14 @@ export default function CampaignMap({
   const [showCleanupDots, setShowCleanupDots] = useState(() => storedToggle("showCleanupDots"));
   const [showGroupEventDots, setShowGroupEventDots] = useState(() => storedToggle("showGroupEventDots"));
   const [showReports, setShowReports] = useState(() => storedToggle("showReports"));
+  const checklistAvailable = useChecklistRailAvailable();
+  const checklistHidden = useChecklistHidden();
+  // Bumping the signal turns the reports layer on (onboarding checklist "claim a report").
+  const [seenReportsSignal, setSeenReportsSignal] = useState(0);
+  if (forceShowReportsSignal !== seenReportsSignal) {
+    setSeenReportsSignal(forceShowReportsSignal);
+    if (forceShowReportsSignal) setShowReports(true);
+  }
   const [showHotspots, setShowHotspots] = useState(() => storedToggle("showHotspots"));
   const [showEventRadius, setShowEventRadius] = useState(() => storedToggle("showEventRadius"));
   const [showGroupRoutes, setShowGroupRoutes] = useState(() => storedToggle("showGroupRoutes"));
@@ -2062,6 +2076,19 @@ export default function CampaignMap({
     setShowZipStatsRaw(show);
     if (show) { clearStatsToggles(); setShowZipStatsRaw(true); clearTerritoryToggles(); }
   };
+  // Bumping the signal opens Layers and points at the zip stats button (onboarding checklist "clean in
+  // 3 zips"). The user taps it themselves, so they learn where the geographic layers live.
+  const [seenZipStatsSignal, setSeenZipStatsSignal] = useState(0);
+  const [zipStatsHint, setZipStatsHint] = useState(false);
+  if (forceZipStatsSignal !== seenZipStatsSignal) {
+    setSeenZipStatsSignal(forceZipStatsSignal);
+    if (forceZipStatsSignal) {
+      setZipStatsHint(true);
+      setLegendOpen(true);
+    }
+  } else if (zipStatsHint && !legendOpen) {
+    setZipStatsHint(false);
+  }
   const setShowNeighborhoodStats = (show: boolean) => {
     setShowNeighborhoodStatsRaw(show);
     if (show) { clearStatsToggles(); setShowNeighborhoodStatsRaw(true); clearTerritoryToggles(); }
@@ -6244,6 +6271,13 @@ export default function CampaignMap({
                       <p>Tap an area on the map to see its totals. Tap the same button again to turn the shading off.</p>
                     </InlineTip>
                   </div>
+                  {zipStatsHint && (
+                    <p role="status" className="mx-2 mb-1.5 rounded-2xl bg-emerald-400 px-3 py-2 text-xs font-bold text-emerald-950">
+                      {showZipStats
+                        ? `${isUkViewport ? "Postcodes" : "Zip codes"} is on. Close this and tap an area to see its totals.`
+                        : `Tap ${isUkViewport ? "Postcodes" : "Zip codes"} below to see how each area is doing.`}
+                    </p>
+                  )}
                   {([
                     { caption: null as string | null, badges: null as string[] | null, opts: [{ id: "zip", label: isUkViewport ? "Postcodes" : "Zip codes" }, ...(campaign.slug === "trash-war" ? [{ id: "borough", label: "NYC Boroughs" }] : [])] },
                     ...(campaign.slug === "trash-war" ? [
@@ -6281,7 +6315,7 @@ export default function CampaignMap({
                               className={`inline-flex items-center min-h-9 px-3.5 text-[13px] font-semibold rounded-full cursor-pointer transition-[background-color,color,transform] duration-150 active:scale-[0.96] touch-manipulation ${active
                                   ? "bg-emerald-400 text-emerald-950"
                                   : "bg-zinc-800 text-zinc-300 hover:bg-zinc-700 hover:text-zinc-100"
-                                }`}
+                                } ${zipStatsHint && opt.id === "zip" ? "ring-2 ring-emerald-400 ring-offset-2 ring-offset-zinc-900" : ""}`}
                             >
                               {opt.label}
                             </button>
@@ -6372,6 +6406,12 @@ export default function CampaignMap({
                       All off
                     </button>
                   </div>
+                  {checklistAvailable && (
+                    <LegendToggle checked={!checklistHidden} onChange={(show) => setChecklistHidden(!show)}>
+                      <span aria-hidden="true" className="w-1.5 h-3 mx-[3px] rounded-full bg-emerald-400 flex-shrink-0" />
+                      <span className="text-zinc-300">Getting started checklist</span>
+                    </LegendToggle>
+                  )}
                   <p className="px-3 pt-1 pb-0.5 text-[10px] font-semibold uppercase tracking-widest text-zinc-500">On the map</p>
                   <LegendToggle checked={showCleanupDots} onChange={setShowCleanupDots}>
                     <span className="w-3 h-3 rounded-full bg-emerald-500/90" />
