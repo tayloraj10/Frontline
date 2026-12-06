@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import GuideTarget from "@/components/onboarding/GuideTarget";
 import BodyPortal from "@/components/ui/BodyPortal";
 import Link from "next/link";
 import ProgressBar from "@/components/ui/ProgressBar";
@@ -558,7 +559,7 @@ export default function PartnersBrowseClient({
       {filteredBusinesses.map((business) => {
         const businessOffers = offersByBusiness[business.id] ?? [];
         const hasEventOffer = businessOffers.some((o) => o.event_eligible);
-        return (
+        const card = (
         <div
           key={business.id}
           id={`business-${business.slug}`}
@@ -629,6 +630,12 @@ export default function PartnersBrowseClient({
             ))}
           </div>
         </div>
+        );
+        if (business.id !== filteredBusinesses[0].id) return card;
+        return (
+          <GuideTarget key={business.id} guide="redeem_reward" note="Spend your points here: pick an offer and redeem it.">
+            {card}
+          </GuideTarget>
         );
       })}
       </div>

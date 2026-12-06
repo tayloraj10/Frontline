@@ -15,7 +15,7 @@ type CampaignEvent = Database["public"]["Tables"]["campaign_events"]["Row"];
 
 interface Props {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ lat?: string; lng?: string; zoom?: string; focus?: string }>;
+  searchParams: Promise<{ lat?: string; lng?: string; zoom?: string; focus?: string; action?: string }>;
 }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
@@ -240,7 +240,11 @@ const getCampaignPageData = unstable_cache(
 
 export default async function CampaignPage({ params, searchParams }: Props) {
   const { slug } = await params;
-  const { lat, lng, zoom, focus } = await searchParams;
+  const { lat, lng, zoom, focus, action } = await searchParams;
+  const initialAction =
+    action === "log" || action === "report" || action === "claim" || action === "route" || action === "zips"
+      ? action
+      : null;
   // Push-notification deep link: id of a group event or hotspot to open on the map.
   const focusEventId = focus && /^[0-9a-f-]{36}$/i.test(focus) ? focus : null;
   const focusCoords =
@@ -452,6 +456,7 @@ export default async function CampaignPage({ params, searchParams }: Props) {
           cleanupEvents={cleanupEvents}
           focusCoords={focusCoords}
           focusEventId={focusEventId}
+          initialAction={initialAction}
           bagMetrics={bagMetrics}
           contributionCount={contributionCount}
           totalBags={totalBags}

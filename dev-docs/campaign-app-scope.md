@@ -847,6 +847,7 @@ Tables that drive live map updates:
 - [x] Choropleth map type support — state color fade visualization, state-level progress bars
 - [x] Map animations: territory pulse on claim, boss spawn particle effect, photo pin drop
 - [x] Onboarding flow for new users
+- [x] Trash War "Getting started" checklist, Phase 1 (2026-12-02; route, zip code and weekly streak tasks added 2026-12-05; no migration; not yet browser tested; see `onboarding-checklist-scoping-2026-11-28.md`)
 - [x] Campaign discovery / home page
 - [x] Switch basemap to MapTiler Streets (get free API key at maptiler.com, swap tile URL in `MAP_STYLE` in `CampaignMap.tsx`)
 - [x] Mobile responsive UI audit

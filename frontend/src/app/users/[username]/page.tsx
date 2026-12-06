@@ -1,4 +1,5 @@
 import Link from "next/link";
+import GuideTarget from "@/components/onboarding/GuideTarget";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { createClient } from "@/lib/supabase/server";
@@ -392,31 +393,33 @@ export default async function UserProfilePage({ params }: Props) {
             </div>
           )}
           {isOwn && (
-            <div className={`${card} p-5`}>
-              <div className="flex items-start justify-between gap-4">
-                <div>
-                  <h2 className="font-display text-base font-extrabold tracking-tight text-zinc-100">This week</h2>
-                  <p className="mt-0.5 text-sm text-zinc-400">
-                    {thisWeek >= WEEKLY_GOAL
-                      ? "You cleaned up this week. Nice work."
-                      : "Log a cleanup this week to keep your streak going."}
-                  </p>
+            <GuideTarget guide="week_streak" note="Clean up 2 weeks in a row to build your streak. This card tracks it.">
+              <div id="streak" className={`${card} p-5 scroll-mt-24`}>
+                <div className="flex items-start justify-between gap-4">
+                  <div>
+                    <h2 className="font-display text-base font-extrabold tracking-tight text-zinc-100">This week</h2>
+                    <p className="mt-0.5 text-sm text-zinc-400">
+                      {thisWeek >= WEEKLY_GOAL
+                        ? "You cleaned up this week. Nice work."
+                        : "Log a cleanup this week to keep your streak going."}
+                    </p>
+                  </div>
+                  <div className="text-right">
+                    <div className="font-display text-2xl font-extrabold tabular-nums text-emerald-400">{streak}</div>
+                    <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">week streak</div>
+                  </div>
                 </div>
-                <div className="text-right">
-                  <div className="font-display text-2xl font-extrabold tabular-nums text-emerald-400">{streak}</div>
-                  <div className="text-[11px] font-medium uppercase tracking-wider text-zinc-500">week streak</div>
+                <ProgressBar className="mt-4" value={(thisWeek / WEEKLY_GOAL) * 100} label="Weekly cleanup goal" />
+                <div className="mt-2 flex justify-between text-xs text-zinc-500 tabular-nums">
+                  <span>{Math.min(thisWeek, WEEKLY_GOAL)} of {WEEKLY_GOAL} {WEEKLY_GOAL === 1 ? "cleanup" : "cleanups"}</span>
+                  <span>Best cleanup: {bestCleanup} bag{bestCleanup === 1 ? "" : "s"}</span>
+                </div>
+                <div className="mt-4 flex flex-wrap gap-2">
+                  <Link href="/campaigns/trash-war" className="inline-flex min-h-10 items-center px-4 text-sm font-bold rounded-2xl bg-emerald-400 text-emerald-950 hover:bg-emerald-300 active:scale-[0.97] transition-[transform,background-color] touch-manipulation">Log a cleanup</Link>
+                  <Link href="/partners" className="inline-flex min-h-10 items-center px-4 text-sm font-semibold rounded-2xl bg-zinc-800 text-zinc-100 hover:bg-zinc-700 active:scale-[0.97] transition-[transform,background-color] touch-manipulation">Spend {formatPoints(profile.spendable_points ?? 0)} pts</Link>
                 </div>
               </div>
-              <ProgressBar className="mt-4" value={(thisWeek / WEEKLY_GOAL) * 100} label="Weekly cleanup goal" />
-              <div className="mt-2 flex justify-between text-xs text-zinc-500 tabular-nums">
-                <span>{Math.min(thisWeek, WEEKLY_GOAL)} of {WEEKLY_GOAL} {WEEKLY_GOAL === 1 ? "cleanup" : "cleanups"}</span>
-                <span>Best cleanup: {bestCleanup} bag{bestCleanup === 1 ? "" : "s"}</span>
-              </div>
-              <div className="mt-4 flex flex-wrap gap-2">
-                <Link href="/campaigns/trash-war" className="inline-flex min-h-10 items-center px-4 text-sm font-bold rounded-2xl bg-emerald-400 text-emerald-950 hover:bg-emerald-300 active:scale-[0.97] transition-[transform,background-color] touch-manipulation">Log a cleanup</Link>
-                <Link href="/partners" className="inline-flex min-h-10 items-center px-4 text-sm font-semibold rounded-2xl bg-zinc-800 text-zinc-100 hover:bg-zinc-700 active:scale-[0.97] transition-[transform,background-color] touch-manipulation">Spend {formatPoints(profile.spendable_points ?? 0)} pts</Link>
-              </div>
-            </div>
+            </GuideTarget>
           )}
 
           {/* Recent Activity */}

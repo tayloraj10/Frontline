@@ -9,6 +9,7 @@ import OtherCampaignRow from "@/components/OtherCampaignRow";
 import AppPromoCard from "@/components/AppPromoCard";
 import EarnChips from "@/components/EarnChips";
 import ShareButton from "@/components/ShareButton";
+import ChecklistTeaser from "@/components/onboarding/ChecklistTeaser";
 import { PageShell, PageHeader, Section, EmptyState } from "@/components/ui/PageShell";
 
 type Campaign = Database["public"]["Tables"]["campaigns"]["Row"];
@@ -258,6 +259,8 @@ export default async function CampaignsPage() {
               ))}
             </div>
           </div>
+
+          {user && <ChecklistTeaser />}
 
           {otherCampaigns.length > 0 && (
             <Section title="More campaigns" className="mt-10">

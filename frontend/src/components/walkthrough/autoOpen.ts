@@ -1,3 +1,5 @@
+import { useSyncExternalStore } from "react";
+
 /**
  * Only one walkthrough may auto-open at a time. A second one that wants to auto-open while the first is
  * still on screen simply skips (and is NOT marked seen), so it shows on the user's next visit instead of
@@ -32,4 +34,33 @@ export function markSeen(id: string): void {
   } catch {
     // ignore
   }
+}
+
+let openCount = 0;
+const listeners = new Set<() => void>();
+
+function emit() {
+  listeners.forEach((l) => l());
+}
+
+/** Called by every mounted Walkthrough. Returns the matching cleanup. */
+export function trackWalkthrough(): () => void {
+  openCount += 1;
+  emit();
+  return () => {
+    openCount -= 1;
+    emit();
+  };
+}
+
+function subscribe(onChange: () => void) {
+  listeners.add(onChange);
+  return () => {
+    listeners.delete(onChange);
+  };
+}
+
+/** True while any walkthrough is on screen, so other guidance can stay out of the way. */
+export function useWalkthroughOpen(): boolean {
+  return useSyncExternalStore(subscribe, () => openCount > 0, () => false);
 }

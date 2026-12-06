@@ -1,6 +1,7 @@
 "use client";
 
 import InlineTip from "@/components/walkthrough/InlineTip";
+import GuideNote, { GUIDE_OUTLINE } from "@/components/onboarding/GuideNote";
 import PermissionHelp from "@/components/PermissionHelp";
 import { useState, useEffect, useRef, useCallback } from "react";
 import dynamic from "next/dynamic";
@@ -299,6 +300,9 @@ interface ContributionPanelProps {
   modernActions?: boolean;
   pendingCleanupEventId?: string | null;
   onPendingCleanupEventConsumed?: () => void;
+  /** Onboarding checklist "Go": outline the control to tap next, with a short note. */
+  pendingAction?: "log" | "report" | "route" | null;
+  onPendingActionConsumed?: () => void;
   // Set alongside pendingCleanupEventId when the caller (e.g. a group event's "Track my
   // route" button) wants the contribute modal to open directly in Track mode instead of
   // the default Point mode.
@@ -529,6 +533,8 @@ function ContributeModal({
   routeTracking,
   forceTrackMode,
   onForceTrackModeConsumed,
+  guideRoute,
+  onRouteGuideDone,
 }: {
   campaignId: string;
   campaignContributionType: string;
@@ -576,6 +582,9 @@ function ContributeModal({
   // Point.
   forceTrackMode?: boolean;
   onForceTrackModeConsumed?: () => void;
+  // Outlines the Route tab (onboarding checklist "log a route cleanup").
+  guideRoute?: boolean;
+  onRouteGuideDone?: () => void;
 }) {
   const pathname = usePathname();
   const isCleanup = campaignContributionType === "cleanup";
@@ -1366,7 +1375,7 @@ function ContributeModal({
               <p><span className="font-semibold text-zinc-200">Track (beta):</span> record your route with GPS while you clean.</p>
             </InlineTip>
           </div>
-          <div className="flex items-center gap-1 p-1 bg-zinc-800/60 border border-zinc-700 rounded-lg w-fit">
+          <div className={`flex items-center ${guideRoute ? "gap-2" : "gap-1"} p-1 bg-zinc-800/60 border border-zinc-700 rounded-lg w-fit`}>
             <button
               type="button"
               onClick={() => setContributeMode("point")}
@@ -1379,8 +1388,8 @@ function ContributeModal({
             </button>
             <button
               type="button"
-              onClick={() => setContributeMode("route")}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${contributeMode === "route"
+              onClick={() => { setContributeMode("route"); onRouteGuideDone?.(); }}
+              className={`${guideRoute ? GUIDE_OUTLINE : ""} flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${contributeMode === "route"
                 ? "bg-zinc-600 text-zinc-100"
                 : "text-zinc-500 hover:text-zinc-200 active:text-zinc-200"
                 }`}
@@ -1391,10 +1400,11 @@ function ContributeModal({
               <button
                 type="button"
                 onClick={() => {
+                  onRouteGuideDone?.();
                   setContributeMode("track");
                   if (routeTracking.phase === "idle") routeTracking.openTracker();
                 }}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${contributeMode === "track"
+                className={`${guideRoute ? GUIDE_OUTLINE : ""} flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${contributeMode === "track"
                   ? "bg-zinc-600 text-zinc-100"
                   : "text-zinc-500 hover:text-zinc-200 active:text-zinc-200"
                   }`}
@@ -1406,6 +1416,15 @@ function ContributeModal({
               </button>
             )}
           </div>
+          {guideRoute && (
+            <div className="mt-2">
+              <GuideNote>
+                {hasRouteTrackingCapability() || process.env.NODE_ENV !== "production"
+                  ? "Pick Route to draw the stretch you cleaned, or Track to record it with GPS as you go."
+                  : "Tap Route, then draw the stretch you cleaned."}
+              </GuideNote>
+            </div>
+          )}
         </div>
       )}
 
@@ -4425,6 +4444,8 @@ export default function ContributionPanel({
   modernActions = false,
   pendingCleanupEventId,
   onPendingCleanupEventConsumed,
+  pendingAction,
+  onPendingActionConsumed,
   forceTrackMode,
   onForceTrackModeConsumed,
   nearbyCleanupEvent,
@@ -4546,6 +4567,8 @@ export default function ContributionPanel({
   }, [routePickerActive, placedRouteVertices, mode]);
 
   const openContribute = () => {
+    // The route guide carries on into the modal, where it points at the Route tab.
+    if (pendingAction === "log") onPendingActionConsumed?.();
     setMode("contribute");
     setContributeOverrideCoords(null);
     gps.capture();
@@ -4657,6 +4680,15 @@ export default function ContributionPanel({
       )}
       {!pinPickerActive && (
         <div className="absolute bottom-4 left-4 z-10 flex flex-col gap-3 sm:gap-2 items-start">
+          {(pendingAction === "log" || pendingAction === "route") && !logHostExpanded && (
+            <button type="button" onClick={onPendingActionConsumed} className="text-left touch-manipulation">
+              <GuideNote>
+                {showHostEvent && <span className="sm:hidden">Tap +, then Log. </span>}
+                <span className={showHostEvent ? "hidden sm:inline" : ""}>Tap {btn.label} to start. </span>
+                {pendingAction === "route" ? (hasRouteTrackingCapability() || process.env.NODE_ENV !== "production" ? "Then pick Route or Track. " : "Then pick Route. ") : ""}✕
+              </GuideNote>
+            </button>
+          )}
           {/* Mobile: condense Log/Host into one FAB that expands sub-options in an arc */}
           <div className="flex items-center gap-2 sm:hidden">
             {showHostEvent ? (
@@ -4668,7 +4700,7 @@ export default function ContributionPanel({
                     whileTap={{ scale: 0.9 }}
                     animate={{ rotate: logHostExpanded ? 45 : 0 }}
                     transition={{ type: "spring", stiffness: 500, damping: 30 }}
-                    className={`absolute top-0 left-0 flex items-center justify-center w-14 h-14 rounded-full transition-colors duration-150 text-2xl backdrop-blur-sm shadow-elevation-3 touch-manipulation ${modernActions ? "bg-zinc-900/90 hover:bg-zinc-800 active:bg-zinc-800 ring-1 ring-inset ring-white/10 text-zinc-100" : "bg-zinc-900/90 hover:bg-zinc-800 active:bg-zinc-800 border border-zinc-700"}`}
+                    className={`absolute top-0 left-0 flex items-center justify-center w-14 h-14 rounded-full transition-colors duration-150 text-2xl backdrop-blur-sm shadow-elevation-3 touch-manipulation ${modernActions ? "bg-zinc-900/90 hover:bg-zinc-800 active:bg-zinc-800 ring-1 ring-inset ring-white/10 text-zinc-100" : "bg-zinc-900/90 hover:bg-zinc-800 active:bg-zinc-800 border border-zinc-700"} ${pendingAction === "log" || pendingAction === "route" ? GUIDE_OUTLINE : ""}`}
                   >
                     {modernActions ? <svg className="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg> : logHostExpanded ? "+" : btn.icon}
                   </motion.button>
@@ -4685,7 +4717,7 @@ export default function ContributionPanel({
                           exit={{ opacity: 0, x: 0, y: 0, scale: 0.4 }}
                           transition={{ type: "spring", stiffness: 420, damping: 30 }}
                           whileTap={{ scale: 0.9 }}
-                          className="absolute top-0 left-0 flex flex-col items-center justify-center gap-0.5 w-12 h-12 rounded-full bg-zinc-900/95 hover:bg-zinc-800 active:bg-zinc-800 transition-colors duration-150 border border-zinc-700 backdrop-blur-sm shadow-elevation-3 touch-manipulation"
+                          className={`absolute top-0 left-0 flex flex-col items-center justify-center gap-0.5 w-12 h-12 rounded-full bg-zinc-900/95 hover:bg-zinc-800 active:bg-zinc-800 transition-colors duration-150 border border-zinc-700 backdrop-blur-sm shadow-elevation-3 touch-manipulation ${pendingAction === "log" || pendingAction === "route" ? GUIDE_OUTLINE : ""}`}
                         >
                           {modernActions && campaignContributionType === "cleanup" ? (
                             <svg className="w-5 h-5 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -4729,9 +4761,9 @@ export default function ContributionPanel({
             ) : (
               <button
                 onClick={openContribute}
-                className={modernActions
+                className={(modernActions
                   ? "flex items-center gap-2 h-11 pl-3.5 pr-4 rounded-full bg-zinc-900/90 hover:bg-zinc-800 text-zinc-100 text-sm backdrop-blur-md shadow-elevation-3 font-semibold transition-[background-color,transform] duration-150 active:scale-[0.96] touch-manipulation"
-                  : "flex items-center gap-2 px-4 py-2 bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-700 rounded-lg text-zinc-200 text-sm font-medium backdrop-blur-sm transition-[background-color,transform] duration-150 active:scale-[0.96] shadow-elevation-3 touch-manipulation"}
+                  : "flex items-center gap-2 px-4 py-2 bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-700 rounded-lg text-zinc-200 text-sm font-medium backdrop-blur-sm transition-[background-color,transform] duration-150 active:scale-[0.96] shadow-elevation-3 touch-manipulation") + (pendingAction === "log" || pendingAction === "route" ? ` ${GUIDE_OUTLINE}` : "")}
               >
                 {modernActions && campaignContributionType === "cleanup" ? <><svg className="w-4 h-4 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg> {btn.label}</> : <>{btn.icon} {btn.label}</>}
               </button>
@@ -4751,9 +4783,9 @@ export default function ContributionPanel({
           <div className="hidden sm:flex items-center gap-2">
             <button
               onClick={openContribute}
-              className={modernActions
+              className={(modernActions
                 ? "flex items-center gap-2 h-11 pl-3.5 pr-4 rounded-full bg-zinc-900/90 hover:bg-zinc-800 text-zinc-100 text-sm backdrop-blur-md shadow-elevation-3 font-semibold transition-[background-color,transform] duration-150 active:scale-[0.96] touch-manipulation"
-                : "flex items-center gap-2 px-4 py-2 bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-700 rounded-lg text-zinc-200 text-sm font-medium backdrop-blur-sm transition-[background-color,transform] duration-150 active:scale-[0.97] shadow-elevation-3 touch-manipulation"}
+                : "flex items-center gap-2 px-4 py-2 bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-700 rounded-lg text-zinc-200 text-sm font-medium backdrop-blur-sm transition-[background-color,transform] duration-150 active:scale-[0.97] shadow-elevation-3 touch-manipulation") + (pendingAction === "log" || pendingAction === "route" ? ` ${GUIDE_OUTLINE}` : "")}
             >
               {modernActions && campaignContributionType === "cleanup" ? <><svg className="w-4 h-4 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg> {btn.label}</> : <>{btn.icon} {btn.label}</>}
             </button>
@@ -4786,12 +4818,22 @@ export default function ContributionPanel({
               📸 Spot It
             </button>
           )}
+          {pendingAction === "report" && (
+            <button type="button" onClick={onPendingActionConsumed} className="text-left touch-manipulation">
+              <GuideNote>Tap Report Trash to flag a spot. ✕</GuideNote>
+            </button>
+          )}
           {showReport && (
             <button
-              onClick={() => { setMode("report"); setReportOverrideCoords(null); gps.capture(); }}
-              className={modernActions
+              onClick={() => {
+                if (pendingAction === "report") onPendingActionConsumed?.();
+                setMode("report");
+                setReportOverrideCoords(null);
+                gps.capture();
+              }}
+              className={(modernActions
                 ? "flex items-center gap-2 h-11 px-4 rounded-full bg-zinc-900/90 hover:bg-zinc-800 text-zinc-200 text-sm backdrop-blur-md shadow-elevation-3 font-semibold transition-[background-color,transform] duration-150 active:scale-[0.96] touch-manipulation"
-                : "flex items-center gap-2 px-4 py-2 bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-700 rounded-lg text-zinc-200 text-sm font-medium backdrop-blur-sm transition-[background-color,transform] duration-150 active:scale-[0.97] shadow-elevation-3 touch-manipulation"}
+                : "flex items-center gap-2 px-4 py-2 bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-700 rounded-lg text-zinc-200 text-sm font-medium backdrop-blur-sm transition-[background-color,transform] duration-150 active:scale-[0.97] shadow-elevation-3 touch-manipulation") + (pendingAction === "report" ? ` ${GUIDE_OUTLINE}` : "")}
             >
               {modernActions ? <><svg className="w-4 h-4 text-amber-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m10.3 3.9-8.2 14.2A2 2 0 0 0 3.8 21h16.4a2 2 0 0 0 1.7-2.9L13.7 3.9a2 2 0 0 0-3.4 0Z" /><path d="M12 9v4M12 17h.01" /></svg> Report Trash</> : <>⚠️ Report Trash</>}
             </button>
@@ -4846,6 +4888,7 @@ export default function ContributionPanel({
               routeOverride={contributeRouteOverride}
               onClose={() => {
                 setMode(null);
+                if (pendingAction === "route") onPendingActionConsumed?.();
                 setContributeOverrideCoords(null);
                 setContributeRouteOverride(null);
                 setClaimedReportIdForContribute(null);
@@ -4862,6 +4905,8 @@ export default function ContributionPanel({
               routeTracking={routeTracking}
               forceTrackMode={forceTrackMode}
               onForceTrackModeConsumed={onForceTrackModeConsumed}
+              guideRoute={pendingAction === "route"}
+              onRouteGuideDone={onPendingActionConsumed}
             />
           )}
         </FlowHidden>

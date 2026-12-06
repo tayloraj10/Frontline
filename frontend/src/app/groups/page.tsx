@@ -1,4 +1,5 @@
 import { PageShell } from "@/components/ui/PageShell";
+import GuideTarget from "@/components/onboarding/GuideTarget";
 import Link from "next/link";
 import { unstable_cache } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
@@ -182,7 +183,15 @@ export default async function GroupsPage() {
         </div>
       )}
 
-      <ComingUpStrip events={comingUp} />
+      {comingUp.length > 0 ? (
+        <GuideTarget guide="group_event" note="Open an event, RSVP, then check in when you get there.">
+          <ComingUpStrip events={comingUp} />
+        </GuideTarget>
+      ) : (
+        <GuideTarget guide="group_event" note="Group events are listed on each group's page. Open a group to find one.">
+          {null}
+        </GuideTarget>
+      )}
 
       {groups.length === 0 ? (
         <div className="text-center py-28 text-zinc-600">

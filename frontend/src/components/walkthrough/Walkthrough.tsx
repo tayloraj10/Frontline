@@ -1,23 +1,27 @@
 "use client";
 
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { svgProps, type WalkthroughDef } from "./parts";
 import { useCopy } from "@/lib/settingText";
+import { trackWalkthrough } from "./autoOpen";
 
 /** Generic stepped walkthrough: bottom sheet on mobile, centered card on desktop, swipe + Back/Next. */
 export default function Walkthrough({
   def,
   intro,
   onClose,
+  initialStep = 0,
 }: {
   def: WalkthroughDef;
   intro?: string | null;
   onClose: () => void;
+  initialStep?: number;
 }) {
   const steps = def.steps;
   const copy = useCopy();
-  const [i, setI] = useState(0);
+  const [i, setI] = useState(initialStep);
+  useEffect(() => trackWalkthrough(), []);
   const touchX = useRef<number | null>(null);
   const last = i === steps.length - 1;
   const step = steps[i];
