@@ -122,10 +122,20 @@ export default function MapChecklist({ onAction, showClaimHint, refreshKey }: Pr
               aria-label="Getting started checklist"
               className={`flex max-h-[min(28rem,55dvh)] flex-col border-l border-zinc-800 bg-zinc-900/95 backdrop-blur-md ${PANEL_WIDTH}`}
             >
-              <p className="px-4 pb-1 pt-3 font-display text-sm font-extrabold tracking-tight text-zinc-100">
-                Getting started
-              </p>
-              <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-2">
+              <div className="flex items-center justify-between pl-4 pr-1 pt-1">
+                <p className="font-display text-sm font-extrabold tracking-tight text-zinc-100">Getting started</p>
+                <button
+                  type="button"
+                  onClick={() => setOpen(false)}
+                  aria-label="Close checklist"
+                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-zinc-300 transition-[background-color,color] hover:bg-zinc-800 hover:text-zinc-100 active:bg-zinc-700 touch-manipulation"
+                >
+                  <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.25} strokeLinecap="round" aria-hidden="true">
+                    <path d="M6 6l12 12M18 6 6 18" />
+                  </svg>
+                </button>
+              </div>
+              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-2">
                 <ChecklistList
                   checklist={checklist}
                   onAction={runAction}
@@ -143,7 +153,7 @@ export default function MapChecklist({ onAction, showClaimHint, refreshKey }: Pr
                     setOpen(false);
                     setChecklistHidden(true);
                   }}
-                  className="min-h-10 shrink-0 text-xs font-semibold text-zinc-300 transition-colors hover:text-zinc-100 touch-manipulation"
+                  className="min-h-10 shrink-0 text-xs font-medium text-zinc-500 transition-colors hover:text-zinc-300 touch-manipulation"
                 >
                   Hide
                 </button>
@@ -155,9 +165,17 @@ export default function MapChecklist({ onAction, showClaimHint, refreshKey }: Pr
             <button
               type="button"
               onClick={() => setHintDismissed(true)}
+              aria-label="Dismiss hint"
               className="pointer-events-auto ml-2 text-left touch-manipulation"
             >
-              <GuideNote>Report pins are showing. Tap one to claim it. ✕</GuideNote>
+              <GuideNote>
+                <span className="flex items-center gap-2">
+                  Report pins are showing. Tap one to claim it.
+                  <span aria-hidden="true" className="-my-2 -mr-2 flex h-11 w-11 shrink-0 items-center justify-center text-base">
+                    ✕
+                  </span>
+                </span>
+              </GuideNote>
             </button>
           )}
         </div>

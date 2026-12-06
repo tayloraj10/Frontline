@@ -30,6 +30,9 @@ export interface Database {
           display_name: string | null;
           avatar_url: string | null;
           bio: string | null;
+          home_area: string | null;
+          usage_reasons: string[];
+          interests: string[];
           total_contributions: number;
           points: number;
           spendable_points: number;
@@ -39,7 +42,10 @@ export interface Database {
           privacy_accepted_at: string | null;
           created_at: string;
         };
-        Insert: Omit<Database["public"]["Tables"]["profiles"]["Row"], "total_contributions" | "points" | "spendable_points" | "created_at"> & {
+        Insert: Omit<Database["public"]["Tables"]["profiles"]["Row"], "total_contributions" | "points" | "spendable_points" | "created_at" | "home_area" | "usage_reasons" | "interests"> & {
+          home_area?: string | null;
+          usage_reasons?: string[];
+          interests?: string[];
           total_contributions?: number;
           points?: number;
           spendable_points?: number;

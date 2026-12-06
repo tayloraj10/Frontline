@@ -22,6 +22,7 @@ import GroupAvatarLightbox from "@/components/groups/GroupAvatarLightbox";
 import { PageShell } from "@/components/ui/PageShell";
 import ProgressBar from "@/components/ui/ProgressBar";
 import { staffPassesGate } from "@/lib/adminRoles";
+import { INTERESTS, USAGE_REASONS } from "@/lib/usageReasons";
 
 const WEEKLY_GOAL = 1;
 const CLEANUP_TYPES = new Set(["cleanup", "cleanup_event_checkin"]);
@@ -318,6 +319,25 @@ export default async function UserProfilePage({ params }: Props) {
             <p className="text-sm text-zinc-500">@{profile.username} · Member since {joinedDate}</p>
             {isPlus && <PlusBadge />}
             {profile.bio && <p className="mt-1.5 max-w-prose text-sm text-zinc-400 leading-relaxed">{profile.bio}</p>}
+            {profile.home_area && <p className="mt-1.5 text-sm text-zinc-500">📍 {profile.home_area}</p>}
+            {profile.usage_reasons?.length > 0 && (
+              <ul className="mt-2 flex flex-wrap gap-1.5">
+                {profile.usage_reasons.map((k) => (
+                  <li key={k} className="rounded-full bg-zinc-800 px-2.5 py-1 text-xs font-semibold text-zinc-300">
+                    {USAGE_REASONS.find((r) => r.key === k)?.label ?? k}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {profile.interests?.length > 0 && (
+              <ul className="mt-2 flex flex-wrap gap-1.5">
+                {profile.interests.map((k) => (
+                  <li key={k} className="rounded-full bg-emerald-400/10 px-2.5 py-1 text-xs font-semibold text-emerald-300 ring-1 ring-inset ring-emerald-400/30">
+                    {INTERESTS.find((r) => r.key === k)?.label ?? k}
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-2 self-start sm:self-auto">

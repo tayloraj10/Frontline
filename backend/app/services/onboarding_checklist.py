@@ -17,6 +17,7 @@ CAMPAIGN_SLUG = "trash-war"
 _MAP = f"/campaigns/{CAMPAIGN_SLUG}"
 ZIP_GOAL = 3
 STREAK_GOAL_WEEKS = 2
+PROFILE_FIELDS = 6  # photo, display name, bio, area, reasons, causes
 
 
 @dataclass(frozen=True)
@@ -38,6 +39,8 @@ ITEMS: tuple[Item, ...] = (
          f"{_MAP}?action=log", "log", 1),
     Item("report_trash", 1, "Report trash", "Flag a spot that needs cleaning.",
          f"{_MAP}?action=report", "report", 2),
+    Item("complete_profile", 1, "Fill out your profile", "Add a photo, display name, bio, your area, why you are here and the causes you care about.",
+         "/settings/profile?guide=complete_profile", None, 11),
     Item("join_group", 2, "Join a group", "Your points count toward its total too.",
          "/groups?guide=join_group", None, 10),
     Item("group_event", 2, "Go to a group cleanup event", "Check in when you get there. An RSVP alone does not count.",
@@ -114,6 +117,16 @@ SELECT
     HAVING COUNT(*) >= :streak_goal
   ) AS done_week_streak,
   (SELECT username FROM profiles WHERE id = :uid) AS username,
+  -- Same six fields as the edit profile page status bar.
+  (
+    SELECT (NULLIF(BTRIM(avatar_url), '') IS NOT NULL)::int
+         + (NULLIF(BTRIM(display_name), '') IS NOT NULL)::int
+         + (NULLIF(BTRIM(bio), '') IS NOT NULL)::int
+         + (NULLIF(BTRIM(home_area), '') IS NOT NULL)::int
+         + (cardinality(usage_reasons) > 0)::int
+         + (cardinality(interests) > 0)::int
+    FROM profiles WHERE id = :uid
+  ) AS profile_filled,
   EXISTS(
     SELECT 1 FROM cleanup_rsvps r JOIN cleanups c ON c.id = r.cleanup_id, tw
     WHERE r.user_id = :uid AND r.checked_in_at IS NOT NULL AND c.campaign_id = tw.id AND c.is_group_event
@@ -157,7 +170,12 @@ def build_checklist(flags: dict) -> dict:
     """Pure status rules. Done beats unavailable beats todo."""
     zip_count = flags.get("zip_count") or 0
     username = flags.get("username")
-    flags = {**flags, "done_clean_zips": zip_count >= ZIP_GOAL}
+    profile_filled = flags.get("profile_filled") or 0
+    flags = {
+        **flags,
+        "done_clean_zips": zip_count >= ZIP_GOAL,
+        "done_complete_profile": profile_filled >= PROFILE_FIELDS,
+    }
     items = []
     for item in ITEMS:
         reason = None
@@ -174,6 +192,9 @@ def build_checklist(flags: dict) -> dict:
                 hint = "Log cleanups in different postcode areas. Turn on Postcodes in the Layers menu to see them."
             if status == "todo":
                 progress = f"{zip_count} of {ZIP_GOAL}"
+        elif item.key == "complete_profile":
+            if status == "todo":
+                progress = f"{profile_filled} of {PROFILE_FIELDS}"
         elif item.key == "week_streak" and username:
             href = f"/users/{quote(username)}?guide=week_streak#streak"
         items.append({
