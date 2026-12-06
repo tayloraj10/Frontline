@@ -1,0 +1,45 @@
+name: Prod migrations
+
+# Runs after a PR that touches supabase/migrations is merged to master (a push to master),
+# or by hand from the Actions tab. The job waits in the "production" environment, so
+# GitHub asks for your approval before it gets the database secret.
+# Secret needed, on the "production" environment: SUPABASE_DB_URL (session pooler URL).
+on:
+  push:
+    branches: [master]
+    paths: ["supabase/migrations/**", "supabase/migrations-hold.txt"]
+  workflow_dispatch:
+    inputs:
+      action:
+        description: What to do
+        type: choice
+        options: [plan, run, baseline]
+        default: plan
+      baseline_through:
+        description: For baseline only. Migration number already applied in prod (e.g. 167)
+        required: false
+
+concurrency:
+  group: prod-migrations
+  cancel-in-progress: false
+
+jobs:
+  migrate:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run
+        env:
+          DATABASE_URL: ${{ secrets.SUPABASE_DB_URL }}
+          ACTION: ${{ inputs.action || 'run' }}
+          BASELINE: ${{ inputs.baseline_through }}
+        run: |
+          if [ "$ACTION" = "baseline" ]; then
+            .github/scripts/apply-migrations.sh baseline "$BASELINE"
+          else
+            .github/scripts/apply-migrations.sh plan
+            if [ "$ACTION" = "run" ]; then
+              .github/scripts/apply-migrations.sh run
+            fi
+          fi
