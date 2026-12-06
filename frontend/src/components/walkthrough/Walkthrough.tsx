@@ -65,7 +65,7 @@ export default function Walkthrough({
           <button
             onClick={onClose}
             aria-label="Close"
-            className="w-9 h-9 -mr-2 flex items-center justify-center rounded-full text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 active:scale-[0.92] transition-[background-color,color,transform] duration-150 touch-manipulation"
+            className="w-11 h-11 -mr-3 flex items-center justify-center rounded-full text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 active:scale-[0.92] transition-[background-color,color,transform] duration-150 touch-manipulation"
           >
             <svg className="w-5 h-5" {...svgProps} strokeWidth={2}>
               <path d="M6 6l12 12M18 6 6 18" />

@@ -201,5 +201,24 @@ export const trashWar: WalkthroughDef = {
         </Stage>
       ),
     },
+    {
+      title: "Fill out your profile",
+      label: "Profile",
+      body: "A photo, a name, a bio and a bit about you help people recognize you on leaderboards and in groups.",
+      how: [
+        "Open your profile from the menu and tap Edit profile",
+        "Add a photo, display name, bio, your area, why you are here and your causes",
+        "Save to see your status bar reach 100%",
+      ],
+      visual: (
+        <Stage>
+          <Chip on>Photo</Chip>
+          <Chip>Name</Chip>
+          <Chip>Bio</Chip>
+          <Chip>Why</Chip>
+          <Chip>Causes</Chip>
+        </Stage>
+      ),
+    },
   ],
 };

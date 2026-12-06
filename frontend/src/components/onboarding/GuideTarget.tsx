@@ -8,17 +8,21 @@ interface Props {
   /** Checklist item keys that point here, matched against `?guide=`. */
   guide: string | string[];
   note: string;
+  /** Scroll to the top of the page instead of centering the target (for page-sized forms). */
+  scrollTop?: boolean;
   children: ReactNode;
 }
 
-function Target({ guide, note, children }: Props) {
+function Target({ guide, note, scrollTop, children }: Props) {
   const current = useSearchParams().get("guide");
   const active = current !== null && [guide].flat().includes(current);
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (active) ref.current?.scrollIntoView({ block: "center", behavior: "smooth" });
-  }, [active]);
+    if (!active) return;
+    if (scrollTop) window.scrollTo({ top: 0, behavior: "smooth" });
+    else ref.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+  }, [active, scrollTop]);
 
   if (!active) return children;
   return (

@@ -1,9 +1,13 @@
 "use client";
 
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import { uploadToR2 } from "@/lib/uploadToR2";
 import { useRouter } from "@/lib/useProgressRouter";
 import { createClient } from "@/lib/supabase/client";
+import Badge from "@/components/ui/Badge";
+import ProgressBar from "@/components/ui/ProgressBar";
+import { INTERESTS, USAGE_REASONS } from "@/lib/usageReasons";
+import CityAutocomplete from "@/components/ui/CityAutocomplete";
 
 interface Props {
   userId: string;
@@ -11,12 +15,19 @@ interface Props {
   displayName: string | null;
   bio: string | null;
   avatarUrl: string | null;
+  homeArea: string | null;
+  usageReasons: string[];
+  interests: string[];
 }
 
-export default function ProfileEditForm({ userId, username, displayName, bio, avatarUrl }: Props) {
+
+export default function ProfileEditForm({ userId, username, displayName, bio, avatarUrl, homeArea, usageReasons, interests: initialInterests }: Props) {
   const router = useRouter();
   const [display, setDisplay] = useState(displayName ?? "");
   const [bioVal, setBioVal] = useState(bio ?? "");
+  const [home, setHome] = useState(homeArea ?? "");
+  const [reasons, setReasons] = useState<string[]>(usageReasons);
+  const [causes, setCauses] = useState<string[]>(initialInterests);
   const [currentAvatar, setCurrentAvatar] = useState(avatarUrl);
   const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
@@ -52,6 +63,9 @@ export default function ProfileEditForm({ userId, username, displayName, bio, av
         .update({
           display_name: display.trim() || null,
           bio: bioVal.trim() || null,
+          home_area: home.trim() || null,
+          usage_reasons: reasons,
+          interests: causes,
           avatar_url: newAvatarUrl,
         })
         .eq("id", userId);
@@ -72,8 +86,76 @@ export default function ProfileEditForm({ userId, username, displayName, bio, av
 
   const displayAvatar = avatarPreview ?? currentAvatar;
 
+  // Compare against what was last loaded from the server so unsaved edits can be called out.
+  const snapshot = (d: string, b: string, h: string, r: string[], c: string[]) =>
+    JSON.stringify([d.trim(), b.trim(), h.trim(), [...r].sort(), [...c].sort()]);
+  const dirty =
+    !!avatarFile ||
+    snapshot(display, bioVal, home, reasons, causes) !==
+      snapshot(displayName ?? "", bio ?? "", homeArea ?? "", usageReasons, initialInterests);
+
+  useEffect(() => {
+    if (!dirty || saving) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty, saving]);
+
+  // Same six fields the Fill out your profile checklist task counts. Updates as you type.
+  const steps = [
+    { label: "Photo", done: !!displayAvatar },
+    { label: "Name", done: display.trim() !== "" },
+    { label: "Bio", done: bioVal.trim() !== "" },
+    { label: "Area", done: home.trim() !== "" },
+    { label: "Why", done: reasons.length > 0 },
+    { label: "Causes", done: causes.length > 0 },
+  ];
+  const pct = Math.round((steps.filter((s) => s.done).length / steps.length) * 100);
+
   return (
-    <form onSubmit={handleSubmit} className="space-y-5">
+    <form onSubmit={handleSubmit} className={`space-y-5 ${dirty ? "pb-16" : ""}`}>
+      {dirty && (
+        <div
+          role="status"
+          className="fixed inset-x-3 bottom-[calc(var(--bottom-nav-h,0px)+0.75rem)] z-40 mx-auto flex max-w-md items-center justify-between gap-3 rounded-2xl bg-amber-400 px-4 py-2.5 text-amber-950 shadow-elevation-3"
+        >
+          <p className="min-w-0 flex-1 text-sm font-bold" role={error ? "alert" : undefined}>
+            {error ? <span className="text-red-900">{error}</span> : "Unsaved changes"}
+          </p>
+          <button
+            type="button"
+            onClick={() => router.push(`/users/${encodeURIComponent(username)}`)}
+            disabled={saving}
+            className="min-h-9 shrink-0 rounded-xl px-3 text-sm font-bold text-amber-950 hover:bg-amber-500/60 touch-manipulation disabled:opacity-60 active:scale-[0.97]"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            disabled={saving}
+            className="min-h-9 shrink-0 rounded-xl bg-white px-4 text-sm font-extrabold text-zinc-900 shadow touch-manipulation disabled:opacity-60 active:scale-[0.97]"
+          >
+            {saving ? "Saving…" : "Save"}
+          </button>
+        </div>
+      )}
+      <div className="space-y-2">
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-sm font-bold text-zinc-100">Profile {pct}% complete</p>
+          {pct === 100 && <Badge variant="success">Complete</Badge>}
+        </div>
+        <ProgressBar value={pct} label={`Profile ${pct}% complete`} />
+        <ul className="flex flex-nowrap justify-between gap-x-2 text-[11px] sm:text-xs whitespace-nowrap">
+          {steps.map((s) => (
+            <li key={s.label} className={s.done ? "text-emerald-400" : "text-zinc-500"}>
+              <span aria-hidden="true">{s.done ? "✓ " : "○ "}</span>
+              {s.label}
+              <span className="sr-only">{s.done ? ", done" : ", still to add"}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+
       {/* Avatar */}
       <div>
         <label className="block text-xs font-semibold text-zinc-400 mb-2 uppercase tracking-wider">
@@ -143,28 +225,77 @@ export default function ProfileEditForm({ userId, username, displayName, bio, av
         <p className="mt-1 text-xs text-zinc-600">{bioVal.length}/200</p>
       </div>
 
+      <div>
+        <label htmlFor="home-area" className="block text-xs font-semibold text-zinc-400 mb-1.5 uppercase tracking-wider">
+          Your area <span className="normal-case tracking-normal font-normal text-zinc-600">(optional)</span>
+        </label>
+        <CityAutocomplete id="home-area" value={home} onChange={setHome} placeholder="Search for your city" />
+        <p className="mt-1 text-xs text-zinc-600">Search for your city. Never an address. Shown on your profile page only.</p>
+      </div>
+
+      <fieldset>
+        <legend className="block text-xs font-semibold text-zinc-400 mb-1.5 uppercase tracking-wider">
+          Why are you here? <span className="normal-case tracking-normal font-normal text-zinc-600">(pick any that apply)</span>
+        </legend>
+        <ChipPicker options={USAGE_REASONS} selected={reasons} onChange={setReasons} />
+        <p className="mt-1 text-xs text-zinc-600">Shown on your profile page only. We plan to use this to tailor the app later.</p>
+      </fieldset>
+
+      <fieldset>
+        <legend className="block text-xs font-semibold text-zinc-400 mb-1.5 uppercase tracking-wider">
+          Causes you care about <span className="normal-case tracking-normal font-normal text-zinc-600">(pick any that apply)</span>
+        </legend>
+        <ChipPicker options={INTERESTS} selected={causes} onChange={setCauses} />
+        <p className="mt-1 text-xs text-zinc-600">Shown on your profile page only, not on leaderboards.</p>
+      </fieldset>
+
       {error && (
         <p className="text-xs text-red-400 bg-red-900/20 border border-red-800/40 rounded-lg px-3 py-2">
           {error}
         </p>
       )}
 
-      <div className="flex items-center gap-3">
-        <button
-          type="submit"
-          disabled={saving}
-          className="px-4 py-2 bg-zinc-100 text-zinc-900 text-sm font-semibold rounded-lg hover:bg-white disabled:opacity-50 disabled:cursor-not-allowed shadow-elevation-2 transition-[background-color,transform] duration-150 active:scale-[0.97] disabled:active:scale-100 touch-manipulation"
-        >
-          {saving ? "Saving…" : "Save changes"}
-        </button>
-        <button
-          type="button"
-          onClick={() => router.push(`/users/${encodeURIComponent(username)}`)}
-          className="touch-manipulation inline-flex items-center justify-center min-h-11 px-4 rounded-full bg-zinc-800 hover:bg-zinc-700 text-sm font-semibold text-zinc-200 active:scale-[0.97] transition-[background-color,transform] duration-150"
-        >
-          Cancel
-        </button>
+      <div className="border-t border-zinc-800 pt-5">
+      <button
+        type="button"
+        onClick={() => router.push(`/users/${encodeURIComponent(username)}`)}
+        className="touch-manipulation inline-flex items-center justify-center min-h-11 px-4 rounded-full border border-zinc-700 text-sm font-semibold text-zinc-400 hover:border-zinc-500 hover:text-zinc-100 active:scale-[0.97] transition-[border-color,color,transform] duration-150"
+      >
+        {dirty ? "Discard and go back" : "Back to profile"}
+      </button>
       </div>
     </form>
+  );
+}
+
+function ChipPicker({
+  options,
+  selected,
+  onChange,
+}: {
+  options: { key: string; label: string }[];
+  selected: string[];
+  onChange: (next: string[]) => void;
+}) {
+  return (
+    <div className="grid grid-cols-2 gap-2">
+      {options.map((o, i) => {
+        const on = selected.includes(o.key);
+        return (
+          <button
+            key={o.key}
+            type="button"
+            aria-pressed={on}
+            onClick={() => onChange(on ? selected.filter((k) => k !== o.key) : [...selected, o.key])}
+            className={`${options.length % 2 === 1 && i === options.length - 1 ? "col-span-2" : ""} min-h-11 min-w-0 rounded-2xl px-2.5 py-1.5 text-center text-[13px] leading-tight font-semibold transition-[background-color,color,transform] duration-150 active:scale-[0.97] touch-manipulation ${
+              on ? "bg-emerald-400 text-emerald-950" : "bg-zinc-800 text-zinc-300 hover:bg-zinc-700"
+            }`}
+          >
+            {on && <span aria-hidden="true">✓ </span>}
+            {o.label}
+          </button>
+        );
+      })}
+    </div>
   );
 }

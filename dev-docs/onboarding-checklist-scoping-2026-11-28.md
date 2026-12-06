@@ -10,7 +10,7 @@ Rules for everything here: app is in production, additive changes only, mobile-f
 
 ## Phase 1 as built (2026-12-02)
 
-- **Items (9):** log a cleanup, report trash (Tier 1); join a group, check in at a group event, log a route cleanup (Tier 2); claim a report in time, clean in 3 zip codes, build a 2 week streak, redeem a reward (Tier 3). Completion is derived from existing tables.
+- **Items (10):** log a cleanup, report trash, fill out your profile (photo, display name, bio, your area, why you are here and causes all set; Tier 1); join a group, check in at a group event, log a route cleanup (Tier 2); claim a report in time, clean in 3 zip codes, build a 2 week streak, redeem a reward (Tier 3). Completion is derived from existing tables.
 - **Added 2026-12-05, to steer people to features they may not find:** route cleanup points at the Log button, then the Route tab (and Track, where available). Zip codes ("postcode areas" for UK users) shows "1 of 3" and opens the Layers panel and highlights the Zip codes button for the user to tap; only logged cleanups count, not event check-ins, and a route counts its one picked zip. Streak uses Monday-start UTC weeks (same as profile and leaderboard), stays done once earned, and links to the profile streak card.
 - **Later:** profile completion task, with an edit profile overhaul and completion status bar.
 - **Backend:** `services/onboarding_checklist.py` and `GET /api/campaigns/trash-war/onboarding-checklist`. No migration: nothing is stored.
