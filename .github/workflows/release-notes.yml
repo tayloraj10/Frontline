@@ -1,0 +1,37 @@
+name: Release notes check
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+jobs:
+  notes:
+    name: Release notes
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validate release-notes.json shape
+        run: node frontend/scripts/check-release-notes.mjs
+      - name: Does this PR touch frontend code?
+        id: changed
+        run: |
+          if git diff --name-only "origin/${{ github.base_ref }}...HEAD" | grep -q '^frontend/src/'; then
+            echo "frontend=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Require a notes bullet unless labeled
+        if: ${{ steps.changed.outputs.frontend == 'true' && !contains(github.event.pull_request.labels.*.name, 'no-user-facing-change') }}
+        run: |
+          git show origin/${{ github.base_ref }}:frontend/src/data/release-notes.json > "$RUNNER_TEMP/base.json" || echo '{}' > "$RUNNER_TEMP/base.json"
+          node frontend/scripts/check-release-notes.mjs --base "$RUNNER_TEMP/base.json"
+      # Never fails. Always reminds you how many changes are waiting for a release.
+      - name: Release reminder
+        run: |
+          COUNT=$(node -p "require('./frontend/src/data/release-notes.json').unreleased.length")
+          if [ "$COUNT" -gt 0 ]; then
+            echo "::notice title=Release reminder::$COUNT unreleased changes in release-notes.json. Run /release on this branch if it is time for a new version."
+          fi

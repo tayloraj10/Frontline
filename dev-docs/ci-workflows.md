@@ -1,0 +1,58 @@
+# CI workflows and how to skip them
+
+## What runs and when
+
+| Workflow | Runs on | Blocks merge? |
+|---|---|---|
+| Frontend (types, lint, build) | every PR | yes, once added to the ruleset |
+| Backend (pytest) | every PR | yes, once added to the ruleset |
+| Release notes | every PR | yes. Needs a new `unreleased` bullet when `frontend/src` changed |
+| Migration files | every PR | yes. Naming, unique numbers, no edits to existing migrations |
+| Prod migrations | after merge to master, when migrations changed. Also by hand | n/a. Waits for your approval in the `production` environment |
+| Dependabot | weekly | opens PRs |
+| Supabase keepalive | twice a week | no |
+
+Required check names for the ruleset: `Frontend`, `Backend`, `Release notes`, `Migration files`.
+Frontend lint is informational (about 180 old errors); the type check and build are what block.
+
+## Skipping
+
+- `[skip ci]` in the commit message skips every workflow for that push. With required checks in the
+  ruleset, skipped checks stay pending and block the merge, so add yourself to the ruleset bypass list.
+- Label `no-user-facing-change` skips only the release notes bullet requirement.
+- Label `edits-existing-migration` allows a PR to edit or delete an existing migration file.
+- Do not use `[skip ci]` on a migration PR: the prod migrations job would not run. Start it by hand
+  from Actions > Prod migrations > Run workflow (action `run`).
+
+## Release notes flow
+
+1. Each PR adds one short, user-facing bullet to `unreleased` in `frontend/src/data/release-notes.json`.
+2. When enough pile up (the Release notes check always prints a reminder with the count), run `/release` on the
+   PR branch. It stamps a dated version and bumps `frontend/package.json` in the same PR.
+3. Payments, admin, security and sign-in work stay out of the notes until public.
+
+## Prod migrations setup (one time)
+
+1. GitHub > Settings > Environments > New environment `production`. Add yourself as required reviewer.
+2. Add the environment secret `SUPABASE_DB_URL`: Supabase > Connect > Session pooler URL, with the DB
+   password filled in. (The direct connection is IPv6 only and GitHub runners cannot reach it.)
+   The job reads it as `secrets.SUPABASE_DB_URL`, only after you approve, and it is masked in logs.
+3. Run Actions > Prod migrations > Run workflow with action `baseline` and the highest migration number
+   already applied in prod. This records history without running it, and is only ever done once.
+4. List any migration that must not auto-apply in `supabase/migrations-hold.txt`, one filename per line.
+
+After that, new migrations apply on their own after merge, with your approval click.
+
+## Not yet exercised (watch the first time each shows up)
+
+Added 2026-12-06. Tick each off after it has run for real once.
+
+- [ ] Migration PR: the Migration files check on a PR that adds a migration, and on one that edits an old one (label `edits-existing-migration`)
+- [ ] Prod migrations: `baseline` by hand, then `plan`, then the first automatic run after merge (approval click, per-file "Applying" lines, final "Verified" line, failure stops the run)
+- [ ] Release notes: the "needs a new bullet" rule on a normal frontend PR, and the `no-user-facing-change` label bypass
+- [ ] Release reminder notice showing the unreleased count
+- [ ] `/release` stamping on a PR branch, then the check passing on that PR
+- [ ] Dependabot: first batch of PRs
+- [ ] `[skip ci]` with required checks in the ruleset (bypass list works)
+- [ ] Ruleset requiring `Frontend`, `Backend`, `Release notes`, `Migration files`
+- [ ] Making frontend lint blocking once the old errors are cleaned up
