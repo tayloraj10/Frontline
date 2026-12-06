@@ -168,20 +168,28 @@ export function CampaignStatBar({
           ...(pounds > 0 ? [[displayStatValue(Math.round(pounds)), "lb"] as [string, string]] : []),
           [displayStatValue(contributionCount), "cleanups"],
         ];
+    const tones = [
+      { dot: "bg-emerald-400", label: "text-emerald-300" },
+      { dot: "bg-sky-400", label: "text-sky-300" },
+      { dot: "bg-violet-400", label: "text-violet-300" },
+    ];
     return (
       <button
         type="button"
         onClick={onChipClick}
         aria-label="Open stats"
-        className="inline-flex shrink-0 items-center gap-4 sm:gap-7 h-10 sm:h-12 pl-3.5 sm:pl-5 pr-1.5 sm:pr-2 rounded-full bg-zinc-900/90 backdrop-blur-md shadow-elevation-3 ring-1 ring-inset ring-emerald-400/40 hover:bg-zinc-800/90 text-zinc-100 tabular-nums transition-[background-color,transform] duration-150 active:scale-[0.96] touch-manipulation"
+        className="group inline-flex shrink-0 items-stretch h-12 sm:h-14 pl-1 pr-2 rounded-2xl bg-zinc-900/95 backdrop-blur-md shadow-elevation-3 border border-zinc-800 hover:border-zinc-600 text-zinc-100 tabular-nums transition-[border-color,transform] duration-150 active:scale-[0.97] touch-manipulation"
       >
-        {stats.map(([value, label]) => (
-          <span key={label} className="flex flex-col items-center leading-none">
-            <span className="text-[13px] sm:text-base font-bold">{value}</span>
-            <span className="mt-0.5 text-[9px] sm:text-[10px] font-medium uppercase tracking-wide text-zinc-400">{label}</span>
+        {stats.map(([value, label], i) => (
+          <span key={label} className={`flex flex-col items-center justify-center px-2 sm:px-4 leading-none ${i > 0 ? "border-l border-zinc-800" : ""}`}>
+            <span className="text-[15px] sm:text-xl font-black tracking-tight text-zinc-50">{value}</span>
+            <span className={`mt-1 flex items-center gap-1 text-[8px] sm:text-[10px] font-bold uppercase tracking-[0.08em] sm:tracking-[0.14em] ${tones[i % 3].label}`}>
+              <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${tones[i % 3].dot}`} />
+              {label}
+            </span>
           </span>
         ))}
-        <span className="grid place-items-center w-6 h-6 rounded-full bg-emerald-400 text-emerald-950" aria-hidden="true">
+        <span className="my-auto ml-1 grid place-items-center w-6 h-6 sm:w-7 sm:h-7 shrink-0 rounded-full bg-zinc-800 text-emerald-400 transition-colors group-hover:bg-zinc-700" aria-hidden="true">
           <svg className="w-3 h-3" viewBox="0 0 12 12" fill="none">
             <path d="M4 2l4 4-4 4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
@@ -332,6 +340,7 @@ export interface LeaderboardEntry {
   pounds?: number;
   username?: string | null;
   avatar_url?: string | null;
+  slug?: string | null;
   is_plus?: boolean;
 }
 
@@ -340,8 +349,10 @@ export interface ActivityItem {
   user_id: string | null;
   actorName: string;
   actorUsername: string | null;
+  actorAvatarUrl?: string | null;
   groupName: string | null;
   groupSlug: string | null;
+  groupImageUrl?: string | null;
   value: number | null;
   notes: string | null;
   submitted_at: string;
@@ -419,61 +430,131 @@ function timeAgo(dateStr: string) {
   return new Date(dateStr).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
 
+function EntityLink({
+  name,
+  href,
+  avatarUrl,
+}: {
+  name: string;
+  href: string | null;
+  avatarUrl?: string | null;
+}) {
+  const inner = (
+    <>
+      <Avatar avatarUrl={avatarUrl} name={name || "?"} size="sm" />
+      <span className="min-w-0 truncate text-sm font-bold text-zinc-100">{name}</span>
+    </>
+  );
+  const cls = "flex min-w-0 items-center gap-2";
+  return href ? (
+    <Link href={href} className={`${cls} hover:text-white transition-colors duration-150`}>{inner}</Link>
+  ) : (
+    <div className={cls}>{inner}</div>
+  );
+}
+
+function entityHref(e: LeaderboardEntry, variant: "user" | "group"): string | null {
+  return variant === "user" && e.username ? `/users/${encodeURIComponent(e.username)}`
+    : variant === "group" && e.slug ? `/groups/${e.slug}`
+    : null;
+}
+
+function AvgPerBag({ pounds, bags }: { pounds: number; bags: number }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <div className="text-right">
+        <p className="text-[10px] font-bold uppercase tracking-widest text-zinc-500">Avg per bag</p>
+        <div className="mt-1 flex items-center justify-end gap-0.5">
+          <p className="text-lg font-black leading-none text-zinc-50 tabular-nums">
+            ~{Math.round(pounds / bags)} <span className="text-xs font-bold text-zinc-500">lb</span>
+          </p>
+          <button
+            type="button"
+            onClick={() => setOpen((v) => !v)}
+            aria-label="How is this calculated?"
+            aria-expanded={open}
+            title="Estimated: total reported weight divided by total bags"
+            className="-my-2 -mr-2 flex h-8 w-8 items-center justify-center rounded-full text-zinc-500 hover:text-zinc-200 active:text-zinc-200 transition-colors duration-150 touch-manipulation"
+          >
+            <svg viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+              <circle cx="10" cy="10" r="7.5" />
+              <path d="M10 9v4.5M10 6.5v.01" strokeLinecap="round" />
+            </svg>
+          </button>
+        </div>
+      </div>
+      {open && (
+        <p className="mt-2 basis-full border-t border-zinc-800 pt-2 text-[11px] leading-snug text-zinc-400">
+          This is an estimate, not a measurement. It is the total weight people reported divided by the number of bags logged, so individual bags will vary.
+        </p>
+      )}
+    </>
+  );
+}
+
 function LeaderboardRow({
   entry,
   rank,
   unit,
   campaignType,
   variant,
+  maxValue,
 }: {
   entry: LeaderboardEntry;
   rank: number;
   unit: string;
   campaignType: string;
   variant: "user" | "group";
+  maxValue: number;
 }) {
   const claimedLabel =
     campaignType === "territory" ? territoryClaimedLabel(entry.territory_types) :
     campaignType === "choropleth" ? "states" :
     null;
   const breakdownParts = bagBreakdownParts(entry);
-
-  const avatarNode =
-    variant === "group" ? (
-      <div className="w-6 h-6 rounded-full border flex items-center justify-center text-xs font-bold shrink-0 bg-emerald-900/40 border-emerald-700/60 text-emerald-400">
-        {(entry.name || "?")[0].toUpperCase()}
-      </div>
-    ) : (
-      <Avatar avatarUrl={entry.avatar_url} name={entry.name || "?"} username={entry.username} size="xs" />
-    );
+  const href = entityHref(entry, variant);
+  const avatarNode = (
+    <Avatar avatarUrl={entry.avatar_url} name={entry.name || "?"} size="md" />
+  );
+  const nameCls = "block text-sm font-bold text-zinc-50 break-words";
 
   return (
-    <li className="px-4 py-2.5 flex items-center gap-2.5">
+    <li className="flex items-center gap-3 py-3">
       <RankBadge rank={rank} />
-      {avatarNode}
-      {variant === "user" && entry.username ? (
-        <Link href={`/users/${encodeURIComponent(entry.username)}`} className="flex-1 min-w-0 text-xs text-zinc-200 break-words hover:text-zinc-100 active:text-zinc-100 transition-colors duration-150">
-          {entry.name}
-          <PlusFlair isPlus={entry.is_plus} />
-        </Link>
-      ) : (
-        <span className="flex-1 min-w-0 text-xs text-zinc-200 break-words">
-          {entry.name}
-          {variant === "group" && <PlusFlair isPlus={entry.is_plus} />}
-        </span>
-      )}
-      <div className="text-right shrink-0">
-        <div className="text-xs font-semibold text-zinc-300 tabular-nums">
-          {formatPoints(entry.total_value)} {unit}
-        </div>
-        {breakdownParts.map((part) => (
-          <div key={part} className="text-[11px] text-zinc-600 tabular-nums">
-            {part}
-          </div>
-        ))}
-        {claimedLabel && (
-          <div className="text-xs text-zinc-600">{entry.tracts_claimed} {claimedLabel}</div>
+      {href ? <Link href={href} className="shrink-0">{avatarNode}</Link> : avatarNode}
+      <div className="flex-1 min-w-0">
+        {href ? (
+          <Link href={href} className={`${nameCls} hover:text-white active:text-white transition-colors duration-150`}>
+            {entry.name}
+            <PlusFlair isPlus={entry.is_plus} />
+          </Link>
+        ) : (
+          <span className={nameCls}>
+            {entry.name}
+            {variant === "group" && <PlusFlair isPlus={entry.is_plus} />}
+          </span>
         )}
+        {breakdownParts.length > 0 && (
+          <p className="mt-0.5 text-[11px] text-zinc-400 tabular-nums">{breakdownParts.join(" · ")}</p>
+        )}
+        {claimedLabel && (
+          <p className="mt-0.5 text-[11px] text-zinc-400">{entry.tracts_claimed} {claimedLabel}</p>
+        )}
+        {maxValue > 0 && (
+          <div className="mt-2 h-1 overflow-hidden rounded-full bg-zinc-800" aria-hidden="true">
+            <div
+              className={`h-full rounded-full ${rank === 1 ? "bg-emerald-400" : "bg-emerald-700"}`}
+              style={{ width: `${Math.max(3, Math.round((entry.total_value / maxValue) * 100))}%` }}
+            />
+          </div>
+        )}
+      </div>
+      <div className="text-right shrink-0">
+        <div className="text-base font-black leading-none tabular-nums text-zinc-50">
+          {formatPoints(entry.total_value)}
+        </div>
+        <div className="mt-1 text-[10px] font-bold uppercase tracking-widest text-zinc-500">{unit}</div>
       </div>
     </li>
   );
@@ -505,43 +586,44 @@ function LeaderboardPanel({
   unit: string;
   campaignType: string;
 }) {
+  const [view, setView] = useState<"users" | "groups">("users");
+  const tabs: { key: "users" | "groups"; label: string; count: number; on: string; badge: string }[] = [
+    { key: "users", label: "Individuals", count: users.length, on: "bg-zinc-100 text-zinc-900", badge: "bg-zinc-900/10 text-zinc-900" },
+    { key: "groups", label: "Groups", count: groups.length, on: "bg-zinc-100 text-zinc-900", badge: "bg-zinc-900/10 text-zinc-900" },
+  ];
+  const entries = view === "users" ? users : groups;
+  const ranks = computeRanks(entries, (entry) => entry.total_value);
+  const maxValue = entries.reduce((m, e) => Math.max(m, e.total_value), 0);
   return (
-    <div className="py-2 space-y-3">
-      <section>
-        <div className="px-4 py-2 text-xs font-semibold text-zinc-500 uppercase tracking-wider">
-          Individuals
+    <div className="px-4 py-3">
+      <div role="tablist" aria-label="Leaderboard view" className="mb-1 grid grid-cols-2 gap-1 rounded-full border border-zinc-800 bg-zinc-950 p-1">
+        {tabs.map((t) => (
+          <button
+            key={t.key}
+            type="button"
+            role="tab"
+            aria-selected={view === t.key}
+            onClick={() => setView(t.key)}
+            className={`flex h-10 items-center justify-center gap-1.5 rounded-full text-xs font-extrabold transition-[background-color,color,transform] active:scale-[0.97] touch-manipulation ${
+              view === t.key ? t.on : "text-zinc-400 hover:text-zinc-100"
+            }`}
+          >
+            {t.label}
+            <span className={`rounded-full px-1.5 text-[10px] tabular-nums ${view === t.key ? t.badge : "bg-zinc-800 text-zinc-400"}`}>{t.count}</span>
+          </button>
+        ))}
+      </div>
+      {entries.length === 0 ? (
+        <div className="px-4 py-8 text-center text-xs text-zinc-400">
+          {view === "users" ? "No individual contributions yet." : "No group contributions yet."}
         </div>
-        {users.length === 0 ? (
-          <div className="px-4 py-4 text-xs text-zinc-600 text-center">No individual contributions yet.</div>
-        ) : (
-          <ul className="divide-y divide-zinc-800/50">
-            {(() => {
-              const userRanks = computeRanks(users, (entry) => entry.total_value);
-              return users.map((entry, i) => (
-                <LeaderboardRow key={entry.entity_id} entry={entry} rank={userRanks[i]} unit={unit} campaignType={campaignType} variant="user" />
-              ));
-            })()}
-          </ul>
-        )}
-      </section>
-
-      <section>
-        <div className="px-4 py-2 text-xs font-semibold text-zinc-500 uppercase tracking-wider">
-          Groups
-        </div>
-        {groups.length === 0 ? (
-          <div className="px-4 py-4 text-xs text-zinc-600 text-center">No group contributions yet.</div>
-        ) : (
-          <ul className="divide-y divide-zinc-800/50">
-            {(() => {
-              const groupRanks = computeRanks(groups, (entry) => entry.total_value);
-              return groups.map((entry, i) => (
-                <LeaderboardRow key={entry.entity_id} entry={entry} rank={groupRanks[i]} unit={unit} campaignType={campaignType} variant="group" />
-              ));
-            })()}
-          </ul>
-        )}
-      </section>
+      ) : (
+        <ul className="divide-y divide-zinc-800">
+          {entries.map((entry, i) => (
+            <LeaderboardRow key={entry.entity_id} entry={entry} rank={ranks[i]} unit={unit} campaignType={campaignType} variant={view === "users" ? "user" : "group"} maxValue={maxValue} />
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
@@ -585,6 +667,7 @@ function StatsPanel({
   const isTerritory =
     campaignType !== "collage" && campaignType !== "choropleth" && campaignType !== "heatmap" && campaignType !== "hex_bloom";
   const totalBagCount = bagMetrics.small + bagMetrics.large;
+  const shareTotal = leaderboard.users.reduce((sum, u) => sum + u.total_value, 0);
 
   const stats: { label: string; value: string }[] = [
     { label: "Total contributed", value: displayUnit(totalValue, unit) },
@@ -597,79 +680,144 @@ function StatsPanel({
     stats.push({ label: "Days running", value: daysRunning.toLocaleString() });
   }
 
+  const sectionLabel = "flex items-center gap-2 text-[11px] font-bold uppercase tracking-widest";
+  const section = "border-t border-zinc-800 py-3 first:border-t-0";
+  const row = "flex items-start justify-between gap-3 py-2.5";
+
   return (
-    <div className="py-3">
+    <div className="px-4 py-1">
       {isTerritory && totalBagCount > 0 && (
-        <div className="px-4 mb-3">
-          <div className="bg-emerald-950/20 border border-emerald-800/30 rounded-lg px-3 py-2.5">
-            <div className="flex items-baseline justify-between">
-              <span className="text-xs text-zinc-500">Total bags collected</span>
-              <span className="text-lg font-bold text-emerald-400 tabular-nums">{totalBagCount.toLocaleString()}</span>
-            </div>
-            <div className={`mt-2 grid gap-2 ${bagMetrics.pounds > 0 ? "grid-cols-3" : "grid-cols-2"}`}>
-              <div>
-                <div className="text-[11px] text-zinc-600">Small bags</div>
-                <div className="text-xs font-semibold text-zinc-300 tabular-nums">{bagMetrics.small.toLocaleString()}</div>
-              </div>
-              <div>
-                <div className="text-[11px] text-zinc-600">Large bags</div>
-                <div className="text-xs font-semibold text-zinc-300 tabular-nums">{bagMetrics.large.toLocaleString()}</div>
-              </div>
-              {bagMetrics.pounds > 0 && (
-                <div>
-                  <div className="text-[11px] text-zinc-600">Pounds</div>
-                  <div className="text-xs font-semibold text-zinc-300 tabular-nums">{Math.round(bagMetrics.pounds).toLocaleString()}</div>
-                </div>
-              )}
-            </div>
+        <section className={section}>
+          <p className={`${sectionLabel} text-emerald-400`}>
+            <span aria-hidden="true" className="h-2 w-2 rounded-full bg-emerald-400" />
+            Bags collected
+          </p>
+          <p className="mt-2 text-4xl font-black leading-none tracking-tight text-zinc-50 tabular-nums">
+            {totalBagCount.toLocaleString()}
+          </p>
+          <div
+            className="mt-4 flex h-3 gap-1"
+            role="img"
+            aria-label={`${bagMetrics.small} small bags, ${bagMetrics.large} large bags`}
+          >
+            {bagMetrics.small > 0 && <span className="rounded-full bg-emerald-500" style={{ flexGrow: bagMetrics.small }} />}
+            {bagMetrics.large > 0 && <span className="rounded-full bg-sky-400" style={{ flexGrow: bagMetrics.large }} />}
           </div>
-        </div>
+          <div className="mt-3 grid grid-cols-2 gap-3">
+            {[
+              { label: "Small", value: bagMetrics.small, dot: "bg-emerald-500" },
+              { label: "Large", value: bagMetrics.large, dot: "bg-sky-400" },
+            ].map((b) => (
+              <div key={b.label} className="rounded-lg border border-zinc-800 bg-zinc-950/60 px-3 py-2">
+                <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-widest text-zinc-500">
+                  <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${b.dot}`} />{b.label}
+                </p>
+                <p className="mt-1 flex items-baseline gap-1.5">
+                  <span className="text-lg font-black leading-none text-zinc-50 tabular-nums">{b.value.toLocaleString()}</span>
+                  <span className="text-[11px] text-zinc-500 tabular-nums">{Math.round((b.value / totalBagCount) * 100)}%</span>
+                </p>
+              </div>
+            ))}
+          </div>
+          {bagMetrics.pounds > 0 && (
+            <div className="mt-2 flex flex-wrap items-center justify-between rounded-lg border border-zinc-800 bg-zinc-950/60 px-3 py-2">
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-widest text-zinc-500">Total weight</p>
+                <p className="mt-1 text-lg font-black leading-none text-zinc-50 tabular-nums">
+                  {Math.round(bagMetrics.pounds).toLocaleString()} <span className="text-xs font-bold text-zinc-500">lb</span>
+                </p>
+              </div>
+              <AvgPerBag pounds={bagMetrics.pounds} bags={totalBagCount} />
+            </div>
+          )}
+        </section>
       )}
 
-      <dl className="grid grid-cols-2 gap-3 px-4">
-        {stats.map((s) => (
-          <div key={s.label} className="bg-zinc-900/60 border border-zinc-800 rounded-lg px-3 py-2.5 shadow-elevation-1">
-            <dt className="text-xs text-zinc-500">{s.label}</dt>
-            <dd className="text-sm font-semibold text-zinc-200 tabular-nums mt-0.5">{s.value}</dd>
-          </div>
-        ))}
-      </dl>
+      <section className={section}>
+        <p className={`${sectionLabel} text-sky-400`}>
+          <span aria-hidden="true" className="h-2 w-2 rounded-full bg-sky-400" />
+          Campaign
+        </p>
+        <dl className="mt-1 divide-y divide-zinc-800">
+          {stats.map((s) => (
+            <div key={s.label} className={`${row} items-center`}>
+              <dt className="text-sm text-zinc-400">
+                {s.label}
+              </dt>
+              <dd className="text-base font-black tabular-nums text-right text-zinc-50">{s.value}</dd>
+            </div>
+          ))}
+        </dl>
+      </section>
 
       {(topUser || topGroup) && (
-        <div className="mt-4 px-4 space-y-2">
-          <div className="text-xs font-semibold text-zinc-500 uppercase tracking-wider">Leading the way</div>
-          {topUser && (
-            <div className="flex items-start justify-between text-xs">
-              <span className="text-zinc-300">🏆 {topUser.name}</span>
-              <div className="text-right">
-                <div className="text-zinc-500 tabular-nums">{displayUnit(topUser.total_value, unit)}</div>
-                {bagBreakdownParts(topUser).map((part) => (
-                  <div key={part} className="text-[11px] text-zinc-600 tabular-nums">{part}</div>
-                ))}
-              </div>
-            </div>
-          )}
-          {topGroup && (
-            <div className="flex items-start justify-between text-xs">
-              <span className="text-emerald-400">🏆 {topGroup.name}</span>
-              <div className="text-right">
-                <div className="text-zinc-500 tabular-nums">{displayUnit(topGroup.total_value, unit)}</div>
-                {bagBreakdownParts(topGroup).map((part) => (
-                  <div key={part} className="text-[11px] text-zinc-600 tabular-nums">{part}</div>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
+        <section className={section}>
+          <p className={`${sectionLabel} text-violet-400`}>
+            <span aria-hidden="true" className="h-2 w-2 rounded-full bg-violet-400" />
+            Leading the way
+          </p>
+          <ul className="mt-1 divide-y divide-zinc-800">
+            {topUser && (
+              <li className={row}>
+                <EntityLink name={topUser.name} href={entityHref(topUser, "user")} avatarUrl={topUser.avatar_url} />
+                <div className="text-right">
+                  <div className="text-sm font-black text-zinc-50 tabular-nums">{displayUnit(topUser.total_value, unit)}</div>
+                  {bagBreakdownParts(topUser).map((part) => (
+                    <div key={part} className="text-[11px] text-zinc-500 tabular-nums">{part}</div>
+                  ))}
+                </div>
+              </li>
+            )}
+            {topGroup && (
+              <li className={row}>
+                <EntityLink name={topGroup.name} href={entityHref(topGroup, "group")} avatarUrl={topGroup.avatar_url} />
+                <div className="text-right">
+                  <div className="text-sm font-black text-zinc-50 tabular-nums">{displayUnit(topGroup.total_value, unit)}</div>
+                  {bagBreakdownParts(topGroup).map((part) => (
+                    <div key={part} className="text-[11px] text-zinc-500 tabular-nums">{part}</div>
+                  ))}
+                </div>
+              </li>
+            )}
+          </ul>
+        </section>
+      )}
+
+      {leaderboard.users.length >= 2 && shareTotal > 0 && (
+        <section className={section}>
+          <p className={`${sectionLabel} text-violet-400`}>
+            <span aria-hidden="true" className="h-2 w-2 rounded-full bg-violet-400" />
+            Top contributors
+          </p>
+          <ul className="mt-3 space-y-3">
+            {leaderboard.users.slice(0, 5).map((u, i) => {
+              const pct = Math.round((u.total_value / shareTotal) * 100);
+              return (
+                <li key={u.entity_id}>
+                  <div className="flex items-center justify-between gap-3">
+                    <EntityLink name={u.name} href={entityHref(u, "user")} avatarUrl={u.avatar_url} />
+                    <span className="shrink-0 text-xs font-extrabold text-zinc-50 tabular-nums">
+                      {pct}% <span className="font-medium text-zinc-500">· {formatPoints(u.total_value)}</span>
+                    </span>
+                  </div>
+                  <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-zinc-800" aria-hidden="true">
+                    <div className={`h-full rounded-full ${i === 0 ? "bg-violet-400" : "bg-violet-700"}`} style={{ width: `${Math.max(3, pct)}%` }} />
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
       )}
 
       {userRank > 0 && (
-        <div className="mt-4 px-4">
-          <div className="bg-emerald-950/30 border border-emerald-800/40 rounded-lg px-3 py-2.5 flex items-center justify-between">
-            <span className="text-xs text-emerald-300">Your rank</span>
-            <span className="text-sm font-bold text-emerald-300 tabular-nums">#{userRank}</span>
-          </div>
-        </div>
+        <section className={`${section} flex items-center justify-between`}>
+          <span className={`${sectionLabel} text-violet-400`}>
+            <span aria-hidden="true" className="h-2 w-2 rounded-full bg-violet-400" />
+            Your rank
+          </span>
+          <span className="text-2xl font-black leading-none text-zinc-50 tabular-nums">#{userRank}</span>
+        </section>
       )}
     </div>
   );
@@ -694,10 +842,52 @@ function ActivityPanel({
   deletingId?: string | null;
 }) {
   if (items.length === 0) {
-    return <div className="px-4 py-10 text-center text-zinc-600 text-xs">{emptyMessage}</div>;
+    return (
+      <div className="px-4 py-8 text-center text-xs text-zinc-400">{emptyMessage}</div>
+    );
   }
+  const DAY = 86_400_000;
+  const startOfToday = new Date();
+  startOfToday.setHours(0, 0, 0, 0);
+  const days = Array.from({ length: 7 }, (_, i) => {
+    const start = startOfToday.getTime() - (6 - i) * DAY;
+    const count = items.filter((it) => {
+      const t = new Date(it.submitted_at).getTime();
+      return t >= start && t < start + DAY;
+    }).length;
+    return { label: new Date(start).toLocaleDateString("en-US", { weekday: "narrow" }), count };
+  });
+  const weekTotal = days.reduce((sum, d) => sum + d.count, 0);
+  const maxDay = Math.max(1, ...days.map((d) => d.count));
   return (
-    <ul className="divide-y divide-zinc-800/50">
+    <>
+    {weekTotal > 0 && (
+      <div className="mx-4 mt-2 border-b border-zinc-800 py-3">
+        <div className="flex items-center justify-between">
+          <p className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-widest text-sky-400">
+            <span aria-hidden="true" className="h-2 w-2 rounded-full bg-sky-400" />
+            Last 7 days
+          </p>
+          <p className="text-xs text-zinc-400 tabular-nums"><span className="font-extrabold text-zinc-50">{weekTotal}</span> action{weekTotal !== 1 ? "s" : ""}</p>
+        </div>
+        <div className="mt-3 flex h-14 items-end gap-1.5" role="img" aria-label={`${weekTotal} actions in the last 7 days`}>
+          {days.map((d, i) => (
+            <div key={i} className="flex h-full flex-1 flex-col items-center justify-end gap-1">
+              <div
+                className={`w-full rounded-sm ${d.count > 0 ? (i === 6 ? "bg-sky-400" : "bg-sky-700") : "bg-zinc-800"}`}
+                style={{ height: d.count > 0 ? `${Math.max(12, (d.count / maxDay) * 100)}%` : "3px" }}
+              />
+            </div>
+          ))}
+        </div>
+        <div className="mt-1 flex gap-1.5">
+          {days.map((d, i) => (
+            <span key={i} className="flex-1 text-center text-[10px] font-bold text-zinc-500">{d.label}</span>
+          ))}
+        </div>
+      </div>
+    )}
+    <ul className="divide-y divide-zinc-800 px-4 py-1">
       {items.map((item) => {
         const breakdownParts: string[] = [];
         if (item.small_bags) breakdownParts.push(`${item.small_bags.toLocaleString()} small bag${item.small_bags !== 1 ? "s" : ""}`);
@@ -705,70 +895,67 @@ function ActivityPanel({
         if (item.pounds) breakdownParts.push(`${Math.round(item.pounds).toLocaleString()} lbs`);
 
         return (
-          <li key={item.id} className="px-4 py-3 flex items-start gap-2.5">
-            <div className="w-6 h-6 rounded-full bg-zinc-800 border border-zinc-700 flex items-center justify-center text-xs font-bold text-zinc-400 shrink-0 mt-0.5">
-              {(item.actorName || "?")[0].toUpperCase()}
-            </div>
+          <li key={item.id} className="flex items-start gap-3 py-3">
+            <Avatar avatarUrl={item.actorAvatarUrl} name={item.actorName || "?"} username={item.actorUsername} size="md" />
             <div className="flex-1 min-w-0">
-              <div className="flex items-baseline gap-1 flex-wrap">
+              <div className="flex items-start justify-between gap-2">
                 {item.actorUsername ? (
                   <Link
                     href={`/users/${encodeURIComponent(item.actorUsername)}`}
-                    className="text-xs font-semibold text-zinc-200 hover:text-zinc-100 active:text-zinc-100 transition-colors duration-150"
+                    className="text-sm font-bold text-zinc-50 hover:text-white active:text-white transition-colors duration-150 break-words"
                   >
                     {item.actorName}
                   </Link>
                 ) : (
-                  <span className="text-xs font-semibold text-zinc-200">{item.actorName}</span>
+                  <span className="text-sm font-bold text-zinc-50 break-words">{item.actorName}</span>
                 )}
-                {item.groupName && item.groupSlug && (
-                  <>
-                    <span className="text-xs text-zinc-600">via</span>
-                    <Link
-                      href={`/groups/${item.groupSlug}`}
-                      className="text-xs font-medium text-emerald-400 hover:text-emerald-300 active:text-emerald-300 transition-colors duration-150"
-                    >
-                      {item.groupName}
-                    </Link>
-                  </>
-                )}
-                <span className="text-xs text-zinc-500">
+                <span className="shrink-0 text-[11px] text-zinc-500">{timeAgo(item.submitted_at)}</span>
+              </div>
+              <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span className="text-xs font-extrabold text-zinc-50 tabular-nums">
                   {displayUnit(item.value ?? 1, unit)}
                 </span>
+                {breakdownParts.map((part) => (
+                  <span key={part} className="text-xs text-zinc-400 tabular-nums">
+                    {part}
+                  </span>
+                ))}
+                {item.groupName && item.groupSlug && (
+                  <Link
+                    href={`/groups/${item.groupSlug}`}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-300 hover:text-zinc-50 active:text-zinc-50 transition-colors duration-150"
+                  >
+                    <Avatar avatarUrl={item.groupImageUrl} name={item.groupName} size="xs" />
+                    {item.groupName}
+                  </Link>
+                )}
               </div>
-              {breakdownParts.map((part) => (
-                <div key={part} className="text-[11px] text-zinc-600 tabular-nums">
-                  {part}
-                </div>
-              ))}
               {item.notes && (
-                <p className="mt-0.5 text-xs text-zinc-600 line-clamp-1">{item.notes}</p>
+                <p className="mt-1.5 text-xs text-zinc-400 line-clamp-2">{item.notes}</p>
               )}
             </div>
-            <div className="flex items-center gap-1.5 shrink-0 mt-0.5">
-              <span className="text-xs text-zinc-600">{timeAgo(item.submitted_at)}</span>
-              {onDelete && (
-                <button
-                  onClick={() => onDelete(item.id)}
-                  disabled={deletingId === item.id}
-                  aria-label="Delete contribution"
-                  title="Delete contribution"
-                  className="w-6 h-6 flex items-center justify-center rounded-full text-zinc-600 border border-transparent hover:text-red-400 hover:bg-red-950/30 hover:border-red-900/60 active:text-red-400 active:bg-red-950/30 active:border-red-900/60 transition-colors duration-150 disabled:opacity-40 touch-manipulation"
-                >
-                  {deletingId === item.id ? (
-                    <span className="text-[10px] text-zinc-600">…</span>
-                  ) : (
-                    <svg className="w-3 h-3" viewBox="0 0 16 16" fill="currentColor">
-                      <path d="M6.5 1h3a.5.5 0 0 1 .5.5v1H6v-1a.5.5 0 0 1 .5-.5ZM11 2.5v-1A1.5 1.5 0 0 0 9.5 0h-3A1.5 1.5 0 0 0 5 1.5v1H1.5a.5.5 0 0 0 0 1h.538l.853 10.66A2 2 0 0 0 4.885 16h6.23a2 2 0 0 0 1.994-1.84l.853-10.66h.538a.5.5 0 0 0 0-1H11Z" />
-                    </svg>
-                  )}
-                </button>
-              )}
-            </div>
+            {onDelete && (
+              <button
+                onClick={() => onDelete(item.id)}
+                disabled={deletingId === item.id}
+                aria-label="Delete contribution"
+                title="Delete contribution"
+                className="w-8 h-8 shrink-0 flex items-center justify-center rounded-full text-zinc-500 border border-transparent hover:text-red-400 hover:bg-red-950/30 hover:border-red-900/60 active:text-red-400 active:bg-red-950/30 active:border-red-900/60 transition-colors duration-150 disabled:opacity-40 touch-manipulation"
+              >
+                {deletingId === item.id ? (
+                  <span className="text-[10px] text-zinc-500">…</span>
+                ) : (
+                  <svg className="w-3.5 h-3.5" viewBox="0 0 16 16" fill="currentColor">
+                    <path d="M6.5 1h3a.5.5 0 0 1 .5.5v1H6v-1a.5.5 0 0 1 .5-.5ZM11 2.5v-1A1.5 1.5 0 0 0 9.5 0h-3A1.5 1.5 0 0 0 5 1.5v1H1.5a.5.5 0 0 0 0 1h.538l.853 10.66A2 2 0 0 0 4.885 16h6.23a2 2 0 0 0 1.994-1.84l.853-10.66h.538a.5.5 0 0 0 0-1H11Z" />
+                  </svg>
+                )}
+              </button>
+            )}
           </li>
         );
       })}
     </ul>
+    </>
   );
 }
 
@@ -792,7 +979,7 @@ function PanelTabs({
     ...(userId ? [{ key: "mine" as const, label: "Mine" }] : []),
   ];
   return (
-    <div className="flex items-center border-b border-zinc-800 shrink-0 pl-2 pr-2 pt-2.5 pb-0 gap-0">
+    <div className="flex items-center border-b border-zinc-800 shrink-0 px-3 py-2 gap-1">
       {tabs.map((tab) => {
         const active = openPanel === tab.key;
         const isMine = tab.key === "mine";
@@ -801,18 +988,18 @@ function PanelTabs({
             key={tab.key}
             onClick={() => onSelect(tab.key)}
             className={cn(
-              "relative shrink-0 px-2.5 py-2 text-xs font-semibold rounded-t-md transition-colors active:scale-[0.97] duration-150 touch-manipulation",
-              active ? (isMine ? "text-emerald-300" : "text-zinc-100") : "text-zinc-500 hover:text-zinc-300 active:text-zinc-300 transition-colors duration-150"
+              "relative shrink-0 h-8 px-3 text-xs font-bold rounded-full transition-colors active:scale-[0.97] duration-150 touch-manipulation",
+              active ? (isMine ? "text-emerald-300" : "text-zinc-50") : "text-zinc-500 hover:text-zinc-300 active:text-zinc-300 transition-colors duration-150"
             )}
           >
-            {tab.label}
             {active && (
               <motion.span
                 layoutId="campaign-panel-tab"
-                className={cn("absolute left-2.5 right-2.5 -bottom-px h-0.5 rounded-full", isMine ? "bg-emerald-400" : "bg-zinc-300")}
+                className={cn("absolute inset-0 rounded-full", isMine ? "bg-emerald-400/15" : "bg-zinc-800")}
                 transition={{ type: "spring", stiffness: 500, damping: 40 }}
               />
             )}
+            <span className="relative">{tab.label}</span>
           </button>
         );
       })}
@@ -820,7 +1007,7 @@ function PanelTabs({
         <button
           onClick={onClose}
           aria-label="Close panel"
-          className="ml-auto mb-1 w-7 h-7 rounded-full flex items-center justify-center text-lg leading-none text-zinc-500 hover:text-zinc-200 hover:bg-zinc-800 active:scale-90 transition-[color,background-color,transform] shrink-0 touch-manipulation"
+          className="ml-auto w-8 h-8 rounded-full flex items-center justify-center text-lg leading-none text-zinc-400 bg-zinc-800/60 hover:text-zinc-100 hover:bg-zinc-700 active:scale-90 transition-[color,background-color,transform] shrink-0 touch-manipulation"
         >
           ×
         </button>
@@ -876,10 +1063,13 @@ function PanelContent({
         {openPanel === "mine" && (
           <>
             {userUsername && (
-              <div className="px-4 pt-3 pb-1 flex items-center justify-between border-b border-zinc-800/60">
-                <span className="text-xs text-zinc-500">Your submissions</span>
-                <Link href={`/users/${encodeURIComponent(userUsername)}`} className="text-xs text-emerald-400 hover:text-emerald-300 active:text-emerald-300 transition-colors duration-150">
-                  Manage on profile →
+              <div className="mx-4 mt-2 flex items-center justify-between gap-3 border-b border-zinc-800 py-3">
+                <span className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-widest text-emerald-400">
+                  <span aria-hidden="true" className="h-2 w-2 rounded-full bg-emerald-400" />
+                  Your submissions
+                </span>
+                <Link href={`/users/${encodeURIComponent(userUsername)}`} className="inline-flex min-h-9 items-center rounded-full bg-zinc-100 px-4 text-xs font-bold text-zinc-900 active:scale-[0.97] transition-transform touch-manipulation">
+                  Manage
                 </Link>
               </div>
             )}
@@ -1448,6 +1638,7 @@ export default function CampaignPageClient({
         <BottomSheet
           open={!!openPanel && !pinPickerActive && !areaPickerActive && !routePickerActive}
           onClose={() => setOpenPanel(null)}
+          openExpanded
           peekHeight={260}
           expandedHeight="72dvh"
           header={

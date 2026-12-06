@@ -146,7 +146,8 @@ async def get_geo_unit_stats(
         await db.execute(
             text("""
                 SELECT c.value, c.submitted_at, c.group_id, c.user_id,
-                       g.name AS group_name, p.display_name, p.username,
+                       g.name AS group_name, g.slug AS group_slug, g.image_url AS group_image_url,
+                       p.display_name, p.username, p.avatar_url,
                        cl.metrics_small_bags, cl.metrics_large_bags, cl.metrics_detail
                 FROM contributions c
                 JOIN geo_units t ON t.id = :geo_unit_id
@@ -211,6 +212,10 @@ async def get_geo_unit_stats(
                 "submitted_at": r.submitted_at.isoformat() if r.submitted_at else None,
                 "group_name": r.group_name,
                 "contributor_name": r.display_name or r.username or "Anonymous",
+                "contributor_username": r.username,
+                "contributor_avatar_url": r.avatar_url,
+                "group_slug": r.group_slug,
+                "group_image_url": r.group_image_url,
                 "small_bags": r.metrics_small_bags or 0,
                 "large_bags": r.metrics_large_bags or 0,
                 "metrics_detail": r.metrics_detail,

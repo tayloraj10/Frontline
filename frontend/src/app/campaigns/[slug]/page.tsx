@@ -398,6 +398,8 @@ export default async function CampaignPage({ params, searchParams }: Props) {
     groups: lbRaw.groups.map((g): LeaderboardEntry => ({
       ...g,
       name: groupsById.get(g.entity_id)?.name ?? "Unknown Group",
+      slug: groupsById.get(g.entity_id)?.slug ?? null,
+      avatar_url: groupsById.get(g.entity_id)?.image_url ?? null,
     })),
   };
 
@@ -417,8 +419,10 @@ export default async function CampaignPage({ params, searchParams }: Props) {
       user_id: c.user_id,
       actorName: profile ? (profile.display_name ?? profile.username) : "Unknown",
       actorUsername: profile?.username ?? null,
+      actorAvatarUrl: profile?.avatar_url ?? null,
       groupName: group?.name ?? null,
       groupSlug: group?.slug ?? null,
+      groupImageUrl: group?.image_url ?? null,
       value: c.value,
       notes: c.notes,
       submitted_at: c.submitted_at,

@@ -1,6 +1,7 @@
 "use client";
 
 import InlineTip from "@/components/walkthrough/InlineTip";
+import Avatar from "@/components/ui/Avatar";
 import { useEffect, useRef, useCallback, useState, useMemo } from "react";
 import { useRouter } from "@/lib/useProgressRouter";
 import Link from "next/link";
@@ -239,8 +240,8 @@ function createDateTimeLabelMarker(
 ): maplibregl.Marker {
   const el = document.createElement("div");
   el.style.cssText =
-    "pointer-events:none;white-space:nowrap;font-size:10px;font-weight:600;color:#e4e4e7;" +
-    "background:rgba(24,24,27,0.85);border:1px solid rgba(255,255,255,0.15);border-radius:4px;" +
+    "pointer-events:none;white-space:nowrap;font-size:10px;font-weight:600;color:var(--color-zinc-100);" +
+    "background:var(--color-zinc-900);border:1px solid var(--color-zinc-700);border-radius:4px;" +
     "padding:1px 6px;box-shadow:0 1px 4px rgba(0,0,0,0.5);";
   el.textContent = text;
   return new maplibregl.Marker({ element: el, anchor: "bottom", offset: [0, -aboveOffsetPx] })
@@ -820,6 +821,21 @@ function applyLayerVisibility(m: maplibregl.Map, t: LayerToggleState): void {
       "*", ["case", ["get", "is_past"], 0.5, 1], routeFactor,
     ] as never);
   }
+
+  // Glow, comet, comet-glow and arrows (added by addRouteArrowLayers) are re-painted by an
+  // animation loop every frame, so an opacity multiplier would be overwritten. Filter them
+  // by route category instead; filters are not touched by that loop.
+  const routeCategoryFilter = ["case", ["get", "is_event"], t.showGroupRoutes, t.showAdhocRoutes];
+  const setFilter = (layerId: string, filter: unknown) => {
+    if (m.getLayer(layerId)) m.setFilter(layerId, filter as never);
+  };
+  setFilter("cleanup-routes-glow", routeCategoryFilter);
+  setFilter("cleanup-routes-arrows", routeCategoryFilter);
+  // The comet layers only draw upcoming/ad-hoc routes (never past events).
+  setFilter("cleanup-routes-comet", ["all", ["!", ["get", "is_past"]], routeCategoryFilter]);
+  setFilter("cleanup-routes-comet-glow", ["all", ["!", ["get", "is_past"]], routeCategoryFilter]);
+  // The start ring only exists for group event routes, so it follows that toggle.
+  setVis("cleanup-routes-start", t.showGroupRoutes);
 }
 
 function LegendToggle({
@@ -989,14 +1005,18 @@ type ContribRow = {
   group_id: string | null;
   user_id: string | null;
   cleanup_id: string | null;
-  profiles: { display_name: string | null; username: string } | null;
-  groups: { name: string } | null;
+  profiles: { display_name: string | null; username: string; avatar_url: string | null } | null;
+  groups: { name: string; slug: string | null; image_url: string | null } | null;
   cleanups: { metrics_small_bags: number | null; metrics_large_bags: number | null } | null;
 };
 
 type StatsDisplayRow = {
   name: string;
+  username: string | null;
+  avatarUrl: string | null;
   groupName: string | null;
+  groupSlug: string | null;
+  groupImageUrl: string | null;
   points: number;
   submittedAt: string | null;
   smallBags: number;
@@ -1012,6 +1032,42 @@ type SelectablePhoto = {
 };
 
 type CleanupPhoto = { url: string; cleanupId: string };
+
+function activityAgo(dateStr: string | null | undefined): string {
+  if (!dateStr) return "";
+  const minutes = Math.floor((Date.now() - new Date(dateStr).getTime()) / 60000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  if (days < 7) return `${days}d ago`;
+  return new Date(dateStr).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+}
+
+function ActorName({ name, username }: { name: string; username?: string | null }) {
+  const cls = "truncate text-sm font-bold text-zinc-50";
+  return username ? (
+    <Link href={`/users/${encodeURIComponent(username)}`} className={`${cls} hover:text-white`}>{name}</Link>
+  ) : (
+    <span className={cls}>{name}</span>
+  );
+}
+
+function GroupTag({ name, slug, imageUrl }: { name: string; slug?: string | null; imageUrl?: string | null }) {
+  const inner = (
+    <>
+      <Avatar avatarUrl={imageUrl} name={name} size="xs" />
+      <span className="truncate">{name}</span>
+    </>
+  );
+  const cls = "inline-flex min-w-0 items-center gap-1.5 text-xs font-semibold text-zinc-300";
+  return slug ? (
+    <Link href={`/groups/${slug}`} className={`${cls} hover:text-zinc-50`}>{inner}</Link>
+  ) : (
+    <span className={cls}>{inner}</span>
+  );
+}
 
 function TerritoryPanel({
   geoUnitId,
@@ -1078,11 +1134,19 @@ function TerritoryPanel({
               submitted_at: string | null;
               group_name: string | null;
               contributor_name: string;
+              contributor_username: string | null;
+              contributor_avatar_url: string | null;
+              group_slug: string | null;
+              group_image_url: string | null;
               small_bags: number;
               large_bags: number;
             }) => ({
               name: r.contributor_name,
+              username: r.contributor_username,
+              avatarUrl: r.contributor_avatar_url,
               groupName: r.group_name,
+              groupSlug: r.group_slug,
+              groupImageUrl: r.group_image_url,
               points: r.value ?? 1,
               submittedAt: r.submitted_at,
               smallBags: r.small_bags,
@@ -1106,7 +1170,7 @@ function TerritoryPanel({
 
       let contribsQuery = supabase
         .from("contributions")
-        .select("value, submitted_at, group_id, user_id, cleanup_id, groups(name), cleanups!cleanup_id(metrics_small_bags, metrics_large_bags)")
+        .select("value, submitted_at, group_id, user_id, cleanup_id, groups(name, slug, image_url), cleanups!cleanup_id(metrics_small_bags, metrics_large_bags)")
         .eq("geo_unit_id", geoUnitId)
         .order("submitted_at", { ascending: false })
         .limit(20);
@@ -1118,12 +1182,12 @@ function TerritoryPanel({
       .then(async ({ data }) => {
         const rows = data ?? [];
         const userIds = [...new Set(rows.map((r) => r.user_id).filter((id): id is string => !!id))];
-        const profilesById = new Map<string, { display_name: string | null; username: string }>();
+        const profilesById = new Map<string, { display_name: string | null; username: string; avatar_url: string | null }>();
         if (userIds.length > 0) {
           const { data: profiles } = await supabase
             .schema("public")
             .from("profiles")
-            .select("id, display_name, username")
+            .select("id, display_name, username, avatar_url")
             .in("id", userIds);
           for (const p of profiles ?? []) profilesById.set(p.id, p);
         }
@@ -1197,6 +1261,14 @@ function TerritoryPanel({
   const isGroup = claimLabel?.isGroup ?? false;
   const hasStats = variant === "stats" ? (statsTotalPoints > 0 || totalBagCount > 0 || statsTotalReportCount > 0) : isClaimed;
 
+  const GEO_LABEL_TONE: Record<string, string> = {
+    ZIP: "text-sky-500",
+    Postcode: "text-sky-500",
+    Neighborhood: "text-emerald-500",
+    Borough: "text-violet-500",
+    City: "text-rose-500",
+  };
+
   const accentHex = variant === "stats"
     ? "#3b82f6"
     : isClaimed
@@ -1205,14 +1277,13 @@ function TerritoryPanel({
 
   return (
     <>
-      <div className="absolute top-auto bottom-28 sm:top-[200px] sm:bottom-4 right-2 left-2 sm:left-auto z-40 sm:w-64 max-h-[60dvh] overflow-y-auto rounded-t-2xl sm:rounded-xl border border-zinc-700/70 bg-zinc-900/95 shadow-2xl backdrop-blur-sm pb-safe flex flex-col">
-        <div className="absolute inset-y-0 left-0 w-[3px]" style={{ background: accentHex }} />
+      <div className="absolute top-auto bottom-[calc(var(--bottom-nav-h,0px)+7rem)] sm:top-[calc(var(--map-top,0px)+8.5rem)] sm:bottom-4 right-2 left-2 sm:left-auto z-40 sm:w-64 max-h-[60dvh] overflow-y-auto rounded-t-2xl sm:rounded-2xl border border-zinc-800 bg-zinc-900/95 shadow-elevation-4 backdrop-blur-md pb-safe flex flex-col">
 
         {/* Header */}
-        <div className="border-b border-zinc-800 pb-2.5 pl-4 pr-3 pt-3">
+        <div className="border-b border-zinc-800 pb-3 pl-4 pr-3 pt-3">
           <div className="flex items-start justify-between">
             <div>
-              <p className="mb-0.5 text-[10px] font-medium uppercase tracking-widest text-zinc-500">
+              <p className={`mb-1 text-[11px] font-bold uppercase tracking-widest ${GEO_LABEL_TONE[unitLabel] ?? "text-emerald-500"}`}>
                 {variant === "stats" ? `${unitLabel} Stats` : `${unitLabel} Leader`}
               </p>
               <p className="text-xl font-black leading-none tracking-tight text-zinc-100">
@@ -1236,7 +1307,6 @@ function TerritoryPanel({
             {variant === "territory" && (
               claimLabel ? (
                 <div className="flex items-center gap-1.5">
-                  <span className="text-sm">{isGroup ? "👥" : "👤"}</span>
                   {isGroup && claimLabel.groupSlug ? (
                     <Link
                       href={`/groups/${claimLabel.groupSlug}`}
@@ -1250,42 +1320,51 @@ function TerritoryPanel({
                       {claimLabel.name}
                     </span>
                   )}
-                  <span className="ml-auto text-[10px] text-zinc-600 shrink-0">leads</span>
+                  <span className="ml-auto text-[10px] font-bold uppercase tracking-widest text-zinc-500 shrink-0">leads</span>
                 </div>
               ) : (
-                <span className="text-sm text-zinc-600">No leader yet</span>
+                <span className="text-sm text-zinc-500">No leader yet</span>
               )
             )}
             {hasStats && (
-              <>
-                <p className="mt-0.5 text-xs text-zinc-500 flex items-center gap-1">
-                  {totalPoints} point{totalPoints !== 1 ? "s" : ""} total in {unitLabel}
-                  <button
-                    onClick={() => setShowPointsInfo(true)}
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-zinc-800 text-base text-zinc-400 hover:bg-zinc-700 hover:text-zinc-200 active:bg-zinc-700 active:text-zinc-200 active:scale-[0.92] transition-[background-color,color,transform] duration-150 touch-manipulation leading-none"
-                    aria-label="What are points?"
-                    title="What are points?"
-                  >
-                    ⓘ
-                  </button>
-                </p>
-                {totalBagCount > 0 && (
-                  <p className="text-[11px] text-zinc-600">
-                    {totalBagCount} bag{totalBagCount !== 1 ? "s" : ""} picked up
-                    {bagTotals.small > 0 && bagTotals.large > 0 && (
-                      <span> ({bagTotals.small} small, {bagTotals.large} large)</span>
-                    )}
+              <div className="mt-3 flex gap-6">
+                <div>
+                  <p className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-widest text-zinc-500">
+                    Points
+                    <button
+                      onClick={() => setShowPointsInfo(true)}
+                      className="-my-2 flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-zinc-500 hover:text-zinc-200 active:text-zinc-200 active:scale-[0.92] transition-[color,transform] duration-150 touch-manipulation"
+                      aria-label="What are points?"
+                      title="What are points?"
+                    >
+                      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
+                        <circle cx="8" cy="8" r="6.25" />
+                        <path d="M8 7.25v3.5" />
+                        <circle cx="8" cy="5" r="0.5" fill="currentColor" />
+                      </svg>
+                    </button>
                   </p>
+                  <p className="mt-0.5 text-2xl font-black leading-none text-zinc-50 tabular-nums">{totalPoints}</p>
+                </div>
+                {totalBagCount > 0 && (
+                  <div>
+                    <p className="text-[10px] font-bold uppercase tracking-widest text-zinc-500">Bags</p>
+                    <p className="mt-2 text-2xl font-black leading-none text-zinc-50 tabular-nums">{totalBagCount}</p>
+                    {bagTotals.small > 0 && bagTotals.large > 0 && (
+                      <p className="mt-1 text-[11px] text-zinc-500 tabular-nums">{bagTotals.small} small, {bagTotals.large} large</p>
+                    )}
+                  </div>
                 )}
                 {variant === "stats" && statsTotalReportCount > 0 && (
-                  <p className="text-[11px] text-zinc-600">
-                    🚮 {statsTotalReportCount} trash report{statsTotalReportCount !== 1 ? "s" : ""}
+                  <div>
+                    <p className="text-[10px] font-bold uppercase tracking-widest text-zinc-500">Reports</p>
+                    <p className="mt-2 text-2xl font-black leading-none text-zinc-50 tabular-nums">{statsTotalReportCount}</p>
                     {statsReportCount > 0 && (
-                      <span className="text-orange-400"> ({statsReportCount} open)</span>
+                      <p className="mt-1 text-[11px] font-semibold text-orange-400 tabular-nums">{statsReportCount} open</p>
                     )}
-                  </p>
+                  </div>
                 )}
-              </>
+              </div>
             )}
           </div>
         </div>
@@ -1294,7 +1373,7 @@ function TerritoryPanel({
           {/* Group battle bars */}
           {isContested && (
             <div className="border-b border-zinc-800 px-4 py-3">
-              <p className="mb-2.5 text-[10px] font-medium uppercase tracking-widest text-zinc-600">Group Battle</p>
+              <p className="mb-3 flex items-center gap-2 text-[11px] font-bold uppercase tracking-widest text-violet-400"><span aria-hidden="true" className="h-2 w-2 rounded-full bg-violet-400" />Group Battle</p>
               <div className="space-y-2.5">
                 {groupBreakdown.map((g) => {
                   const color = groupColors[g.id] ?? "#71717a";
@@ -1315,7 +1394,7 @@ function TerritoryPanel({
                           <span className="text-xs font-mono tabular-nums text-zinc-300">{g.points}</span>
                         </div>
                       </div>
-                      <div className="h-1.5 bg-zinc-800 rounded-full overflow-hidden">
+                      <div className="h-2 bg-zinc-800 rounded-full overflow-hidden">
                         <div className="h-full rounded-full transition-all duration-500" style={{ width: `${pct}%`, background: color }} />
                       </div>
                     </div>
@@ -1327,15 +1406,15 @@ function TerritoryPanel({
 
           {/* Hotspot progress */}
           {reportThreshold !== null && (
-            <div className="px-4 py-3 border-t border-zinc-800">
-              <p className="mb-2 text-[10px] font-medium uppercase tracking-widest text-zinc-600">Hotspot Status</p>
+            <div className="px-4 py-3 border-t border-zinc-800 first:border-t-0">
+              <p className="mb-2 flex items-center gap-2 text-[11px] font-bold uppercase tracking-widest text-orange-400"><span aria-hidden="true" className="h-2 w-2 rounded-full bg-orange-400" />Hotspot Status</p>
               {reportCount === 0 ? (
                 <p className="text-xs text-zinc-500">No reports yet</p>
               ) : (
                 <>
                   <div className="flex items-center justify-between mb-1.5">
-                    <span className="text-xs text-orange-400">⚠️ {reportCount} open report{reportCount !== 1 ? "s" : ""}</span>
-                    <span className="text-xs text-zinc-600 tabular-nums">{reportCount} / {reportThreshold}</span>
+                    <span className="text-xs font-semibold text-orange-400">{reportCount} open report{reportCount !== 1 ? "s" : ""}</span>
+                    <span className="text-xs text-zinc-500 tabular-nums">{reportCount} / {reportThreshold}</span>
                   </div>
                   <div className="h-1.5 bg-zinc-800 rounded-full overflow-hidden">
                     <div
@@ -1344,7 +1423,7 @@ function TerritoryPanel({
                     />
                   </div>
                   {reportCount >= reportThreshold && (
-                    <p className="mt-1.5 text-[10px] text-red-400 font-semibold">Threshold reached. Hotspot active!</p>
+                    <p className="mt-1.5 text-[11px] text-orange-400 font-semibold">Threshold reached. Hotspot active!</p>
                   )}
                   {reportPhotos.length > 0 && (
                     <div className="mt-2 flex gap-1.5 flex-wrap">
@@ -1352,7 +1431,7 @@ function TerritoryPanel({
                         <button
                           key={i}
                           onClick={() => onPhotoSelect({ url })}
-                          className="w-11 h-11 rounded overflow-hidden border border-zinc-700 flex-shrink-0 hover:border-orange-500 active:border-orange-500 active:scale-[0.95] transition-[border-color,transform] duration-150 touch-manipulation"
+                          className="w-11 h-11 rounded-lg overflow-hidden border border-zinc-700 flex-shrink-0 hover:border-orange-500 active:border-orange-500 active:scale-[0.95] transition-[border-color,transform] duration-150 touch-manipulation"
                         >
                           {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img src={url} alt="Report photo" className="w-full h-full object-cover" />
@@ -1368,7 +1447,7 @@ function TerritoryPanel({
           {/* Cleanup photos */}
           {cleanupPhotos.length > 0 && (
             <div className="px-4 py-3 border-t border-zinc-800">
-              <p className="mb-2 text-[10px] font-medium uppercase tracking-widest text-zinc-600">Cleanup Photos</p>
+              <p className="mb-2 flex items-center gap-2 text-[11px] font-bold uppercase tracking-widest text-emerald-400"><span aria-hidden="true" className="h-2 w-2 rounded-full bg-emerald-400" />Cleanup Photos</p>
               <div className="flex gap-1.5 flex-wrap">
                 {cleanupPhotos.slice(0, 4).map((photo, i) => (
                   <button
@@ -1382,7 +1461,7 @@ function TerritoryPanel({
                         galleryIndex: i,
                       })
                     }
-                    className="w-11 h-11 rounded overflow-hidden border border-zinc-700 flex-shrink-0 hover:border-emerald-500 active:border-emerald-500 active:scale-[0.95] transition-[border-color,transform] duration-150 touch-manipulation"
+                    className="w-11 h-11 rounded-lg overflow-hidden border border-zinc-700 flex-shrink-0 hover:border-emerald-500 active:border-emerald-500 active:scale-[0.95] transition-[border-color,transform] duration-150 touch-manipulation"
                   >
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src={photo.url} alt="Cleanup photo" className="w-full h-full object-cover" />
@@ -1394,36 +1473,31 @@ function TerritoryPanel({
 
           {/* Recent activity */}
           <div className="px-4 py-3">
-            <p className="mb-2 text-[10px] font-medium uppercase tracking-widest text-zinc-600">Recent Activity</p>
+            <p className="mb-2 flex items-center gap-2 text-[11px] font-bold uppercase tracking-widest text-sky-400"><span aria-hidden="true" className="h-2 w-2 rounded-full bg-sky-400" />Recent Activity</p>
             {loading ? (
               <p className="text-xs text-zinc-700">Loading…</p>
             ) : variant === "stats" ? (
               statsRecent.length === 0 ? (
                 <p className="text-xs text-zinc-700">No cleanups logged yet</p>
               ) : (
-                <div className="space-y-1.5">
+                <div className="divide-y divide-zinc-800">
                   {statsRecent.slice(0, 7).map((r, i) => {
-                    const hasBagSplit = r.smallBags > 0 || r.largeBags > 0;
                     return (
-                      <div key={i} className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <div className="w-1.5 h-1.5 shrink-0" />
-                          <span className="text-xs text-zinc-300 truncate flex-1 min-w-0">{r.name}</span>
-                          <span className="text-xs text-zinc-400 shrink-0 tabular-nums">{r.points} pts</span>
-                          <span className="text-xs text-zinc-600 shrink-0">
-                            {r.submittedAt
-                              ? new Date(r.submittedAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })
-                              : ""}
-                          </span>
+                      <div key={i} className="flex min-w-0 items-start gap-3 py-2.5">
+                      <Avatar avatarUrl={r.avatarUrl} name={r.name} username={r.username} size="sm" />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-start justify-between gap-2">
+                          <ActorName name={r.name} username={r.username} />
+                          <span className="shrink-0 text-[11px] text-zinc-500">{activityAgo(r.submittedAt)}</span>
                         </div>
-                        {(r.groupName || hasBagSplit) && (
-                          <p className="pl-3.5 text-[10px] text-zinc-600 leading-tight mt-0.5">
-                            {r.groupName}
-                            {r.groupName && hasBagSplit ? " · " : ""}
-                            {hasBagSplit && `${r.smallBags} small, ${r.largeBags} large`}
-                          </p>
-                        )}
+                        <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
+                          <span className="text-xs font-extrabold text-zinc-50 tabular-nums">{r.points} pts</span>
+                          {r.smallBags > 0 && <span className="text-xs text-zinc-400 tabular-nums">{r.smallBags} small</span>}
+                          {r.largeBags > 0 && <span className="text-xs text-zinc-400 tabular-nums">{r.largeBags} large</span>}
+                          {r.groupName && <GroupTag name={r.groupName} slug={r.groupSlug} imageUrl={r.groupImageUrl} />}
+                        </div>
                       </div>
+                    </div>
                     );
                   })}
                 </div>
@@ -1431,35 +1505,27 @@ function TerritoryPanel({
             ) : contribs.length === 0 ? (
               <p className="text-xs text-zinc-700">No cleanups logged yet</p>
             ) : (
-              <div className="space-y-1.5">
+              <div className="divide-y divide-zinc-800">
                 {contribs.slice(0, 7).map((c, i) => {
                   const name = c.profiles?.display_name ?? c.profiles?.username ?? "Anonymous";
                   const groupName = c.groups?.name;
-                  const dotColor = c.group_id ? (groupColors[c.group_id] ?? "#71717a") : null;
                   const small = c.cleanups?.metrics_small_bags ?? 0;
                   const large = c.cleanups?.metrics_large_bags ?? 0;
-                  const hasBagSplit = small > 0 || large > 0;
                   return (
-                    <div key={i} className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        {dotColor
-                          ? <div className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: dotColor }} />
-                          : <div className="w-1.5 h-1.5 shrink-0" />}
-                        <span className="text-xs text-zinc-300 truncate flex-1 min-w-0">{name}</span>
-                        <span className="text-xs text-zinc-400 shrink-0 tabular-nums">{c.value ?? 1} pts</span>
-                        <span className="text-xs text-zinc-600 shrink-0">
-                          {c.submitted_at
-                            ? new Date(c.submitted_at).toLocaleDateString("en-US", { month: "short", day: "numeric" })
-                            : ""}
-                        </span>
+                    <div key={i} className="flex min-w-0 items-start gap-3 py-2.5">
+                      <Avatar avatarUrl={c.profiles?.avatar_url} name={name} username={c.profiles?.username} size="sm" />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-start justify-between gap-2">
+                          <ActorName name={name} username={c.profiles?.username} />
+                          <span className="shrink-0 text-[11px] text-zinc-500">{activityAgo(c.submitted_at)}</span>
+                        </div>
+                        <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
+                          <span className="text-xs font-extrabold text-zinc-50 tabular-nums">{c.value ?? 1} pts</span>
+                          {small > 0 && <span className="text-xs text-zinc-400 tabular-nums">{small} small</span>}
+                          {large > 0 && <span className="text-xs text-zinc-400 tabular-nums">{large} large</span>}
+                          {groupName && <GroupTag name={groupName} slug={c.groups?.slug} imageUrl={c.groups?.image_url} />}
+                        </div>
                       </div>
-                      {(groupName || hasBagSplit) && (
-                        <p className="pl-3.5 text-[10px] text-zinc-600 leading-tight mt-0.5">
-                          {groupName}
-                          {groupName && hasBagSplit ? " · " : ""}
-                          {hasBagSplit && `${small} small, ${large} large`}
-                        </p>
-                      )}
                     </div>
                   );
                 })}
@@ -1520,14 +1586,13 @@ function StatePanel({
   const party = Math.abs(lean) < 0.15 ? "Swing" : isR ? "Republican" : "Democrat";
 
   return (
-    <div className="absolute top-auto bottom-28 sm:top-[200px] sm:bottom-4 right-2 left-2 sm:left-auto z-40 sm:w-64 max-h-[60dvh] overflow-y-auto rounded-t-2xl sm:rounded-xl border border-zinc-700/70 bg-zinc-900/95 shadow-2xl backdrop-blur-sm pb-safe flex flex-col">
-      <div className="absolute inset-y-0 left-0 w-[2px]" style={{ background: accentColor }} />
-      <div className="border-b border-zinc-800 pb-2.5 pl-4 pr-3 pt-3">
+    <div className="absolute top-auto bottom-[calc(var(--bottom-nav-h,0px)+7rem)] sm:top-[calc(var(--map-top,0px)+8.5rem)] sm:bottom-4 right-2 left-2 sm:left-auto z-40 sm:w-64 max-h-[60dvh] overflow-y-auto rounded-t-2xl sm:rounded-2xl border border-zinc-800 bg-zinc-900/95 shadow-elevation-4 backdrop-blur-md pb-safe flex flex-col">
+      <div className="border-b border-zinc-800 pb-3 pl-4 pr-3 pt-3">
         <div className="flex items-start justify-between">
           <div>
-            <p className="mb-0.5 text-[10px] font-medium uppercase tracking-widest text-zinc-500">State</p>
+            <p className="mb-1 flex items-center gap-2 text-[11px] font-bold uppercase tracking-widest" style={{ color: accentColor }}><span aria-hidden="true" className="h-2 w-2 rounded-full" style={{ background: accentColor }} />State</p>
             <p className="text-xl font-black leading-none tracking-tight text-zinc-100">{displayName}</p>
-            <p className="mt-1 text-xs" style={{ color: accentColor }}>{party}</p>
+            <p className="mt-1 text-xs font-bold" style={{ color: accentColor }}>{party}</p>
           </div>
           <IconButton onClick={onClose} className="ml-2 -mr-2.5 -mt-1.5 text-3xl leading-none text-zinc-400 hover:text-zinc-100 active:text-zinc-100 transition-colors duration-150" aria-label="Close">×</IconButton>
         </div>
@@ -1535,7 +1600,7 @@ function StatePanel({
       <div className="px-4 pt-3 pb-4">
         <div className="flex items-baseline justify-between mb-1.5">
           <span className="text-xs text-zinc-500">Actions</span>
-          <span className="text-sm font-bold text-zinc-200 tabular-nums">
+          <span className="text-sm font-black text-zinc-50 tabular-nums">
             {totalActions.toLocaleString()} / {CHOROPLETH_THRESHOLD.toLocaleString()}
           </span>
         </div>
@@ -1545,7 +1610,7 @@ function StatePanel({
             style={{ width: `${progress * 100}%`, background: accentColor }}
           />
         </div>
-        <p className="mt-2 text-xs text-zinc-600">
+        <p className="mt-2 text-xs text-zinc-500">
           {progress >= 1 ? "Fully neutralized ✓" : `${Math.round((1 - progress) * CHOROPLETH_THRESHOLD - totalActions + 1)} more to neutralize`}
         </p>
       </div>
@@ -1618,7 +1683,7 @@ function HexPanel({
   }, [campaignId, entry.h3_index, refreshKey]);
 
   return (
-    <div className="absolute top-auto bottom-28 sm:top-[200px] sm:bottom-4 right-2 left-2 sm:left-auto z-40 sm:w-64 max-h-[60dvh] overflow-y-auto rounded-t-2xl sm:rounded-xl border border-zinc-700/70 bg-zinc-900/95 shadow-2xl backdrop-blur-sm pb-safe flex flex-col">
+    <div className="absolute top-auto bottom-[calc(var(--bottom-nav-h,0px)+7rem)] sm:top-[calc(var(--map-top,0px)+8.5rem)] sm:bottom-4 right-2 left-2 sm:left-auto z-40 sm:w-64 max-h-[60dvh] overflow-y-auto rounded-t-2xl sm:rounded-2xl border border-zinc-700/70 bg-zinc-900/95 shadow-elevation-4 backdrop-blur-sm pb-safe flex flex-col">
       <div className="absolute inset-y-0 left-0 w-[2px]" style={{ background: stageColor }} />
       <div className="border-b border-zinc-800 pb-2.5 pl-4 pr-3 pt-3">
         <div className="flex items-start justify-between">
@@ -4411,8 +4476,8 @@ export default function CampaignMap({
     const hoverDiv = document.createElement("div");
     hoverDiv.style.cssText =
       "position:fixed;display:none;pointer-events:none;z-index:9999;" +
-      "background:#18181b;border:1px solid #3f3f46;border-radius:8px;" +
-      "padding:10px 12px;color:#f4f4f5;box-shadow:0 4px 20px rgba(0,0,0,0.7);" +
+      "background:var(--color-zinc-900);border:1px solid var(--color-zinc-700);border-radius:8px;" +
+      "padding:10px 12px;color:var(--color-zinc-100);box-shadow:var(--elev-3);" +
       "min-width:130px;max-width:200px;font-family:inherit";
     document.body.appendChild(hoverDiv);
     hoverDivRef.current = hoverDiv;
@@ -5970,20 +6035,20 @@ export default function CampaignMap({
 
       {areaPickerActive && (
         <>
-          <div className="absolute top-14 left-1/2 -translate-x-1/2 z-30 px-5 py-2.5 rounded-full text-sm font-semibold text-center shadow-elevation-3 backdrop-blur-md whitespace-nowrap bg-zinc-900/95 text-zinc-100">
+          <div className="absolute top-14 sm:top-[calc(var(--map-top,0px)+0.75rem)] left-1/2 -translate-x-1/2 z-30 w-max max-w-[calc(100%-1.5rem)] px-5 py-2.5 rounded-3xl text-sm font-semibold text-center shadow-elevation-3 backdrop-blur-md border border-emerald-400/40 bg-zinc-900/95 text-zinc-100">
             Click areas on the map to include them in this event.
           </div>
-          <div className="absolute bottom-20 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1.5 p-1.5 rounded-full bg-zinc-950/95 backdrop-blur-md border border-zinc-700/60 shadow-elevation-3">
+          <div className="absolute bottom-[calc(var(--bottom-nav-h,0px)+5rem)] left-1/2 -translate-x-1/2 z-30 flex items-center gap-1.5 p-1.5 rounded-full bg-zinc-950/95 backdrop-blur-md border border-zinc-700/60 shadow-elevation-3">
             <button
               onClick={onAreaPickerCancel}
-              className="min-h-11 px-5 bg-zinc-800 hover:bg-zinc-700 border-2 border-zinc-400 text-zinc-100 text-sm font-semibold rounded-full transition-[background-color,transform] duration-150 active:scale-[0.96] touch-manipulation"
+              className="min-h-11 px-5 bg-zinc-800 hover:bg-zinc-700 border border-white/20 text-zinc-100 text-sm font-semibold rounded-full transition-[background-color,transform] duration-150 active:scale-[0.96] touch-manipulation"
             >
               Cancel
             </button>
             <button
               onClick={onAreaPickerConfirm}
               disabled={areaPickerCount === 0}
-              className="min-h-11 pl-4 pr-5 inline-flex items-center gap-1.5 bg-emerald-500 hover:bg-emerald-400 border-2 border-emerald-200 disabled:opacity-40 text-white text-sm font-bold rounded-full whitespace-nowrap transition-[background-color,transform] duration-150 active:scale-[0.96] touch-manipulation"
+              className="min-h-11 pl-4 pr-5 inline-flex items-center gap-1.5 bg-emerald-500 hover:bg-emerald-400 border border-emerald-300/60 disabled:opacity-40 text-white text-sm font-bold rounded-full whitespace-nowrap transition-[background-color,transform] duration-150 active:scale-[0.96] touch-manipulation"
             >
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
               Confirm ({areaPickerCount})
@@ -5994,9 +6059,9 @@ export default function CampaignMap({
 
       {pinPickerActive && (
         <>
-          <div className={`absolute top-14 left-1/2 -translate-x-1/2 z-30 max-w-[90vw] px-5 py-2.5 rounded-3xl text-center text-sm font-semibold shadow-elevation-3 backdrop-blur-md transition-colors duration-200 ${outOfZoneWarning
-            ? "leading-snug bg-red-950/95 text-red-200"
-            : "whitespace-nowrap bg-zinc-900/95 text-zinc-100"
+          <div className={`absolute top-14 sm:top-[calc(var(--map-top,0px)+0.75rem)] left-1/2 -translate-x-1/2 z-30 max-w-[calc(100%-1.5rem)] px-5 py-2.5 rounded-3xl text-center text-sm font-semibold shadow-elevation-3 backdrop-blur-md border transition-colors duration-200 ${outOfZoneWarning
+            ? "leading-snug bg-red-950/95 text-red-200 border-red-400/50"
+            : "bg-zinc-900/95 text-zinc-100 border-emerald-400/40"
             }`}>
             {outOfZoneWarning
               ? (
@@ -6008,16 +6073,16 @@ export default function CampaignMap({
               )
               : pinPickerLabel ?? "Drag the pin to your exact cleanup location"}
           </div>
-          <div className="absolute bottom-20 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1.5 p-1.5 rounded-full bg-zinc-950/95 backdrop-blur-md border border-zinc-700/60 shadow-elevation-3">
+          <div className="absolute bottom-[calc(var(--bottom-nav-h,0px)+5rem)] left-1/2 -translate-x-1/2 z-30 flex items-center gap-1.5 p-1.5 rounded-full bg-zinc-950/95 backdrop-blur-md border border-zinc-700/60 shadow-elevation-3">
             <button
               onClick={onPinCancelled}
-              className="min-h-11 px-5 bg-zinc-800 hover:bg-zinc-700 border-2 border-zinc-400 text-zinc-100 text-sm font-semibold rounded-full transition-[background-color,transform] duration-150 active:scale-[0.96] touch-manipulation"
+              className="min-h-11 px-5 bg-zinc-800 hover:bg-zinc-700 border border-white/20 text-zinc-100 text-sm font-semibold rounded-full transition-[background-color,transform] duration-150 active:scale-[0.96] touch-manipulation"
             >
               Cancel
             </button>
             <button
               onClick={handleConfirmPin}
-              className="min-h-11 pl-4 pr-5 inline-flex items-center gap-1.5 bg-emerald-500 hover:bg-emerald-400 border-2 border-emerald-200 text-white text-sm font-bold rounded-full whitespace-nowrap transition-[background-color,transform] duration-150 active:scale-[0.96] touch-manipulation"
+              className="min-h-11 pl-4 pr-5 inline-flex items-center gap-1.5 bg-emerald-500 hover:bg-emerald-400 border border-emerald-300/60 text-white text-sm font-bold rounded-full whitespace-nowrap transition-[background-color,transform] duration-150 active:scale-[0.96] touch-manipulation"
             >
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
               Confirm location
@@ -6028,7 +6093,7 @@ export default function CampaignMap({
 
       {routePickerActive && (
         <>
-          <div className="absolute top-14 sm:top-[calc(var(--map-top,2.75rem)+0.75rem)] left-1/2 -translate-x-1/2 z-30 w-max max-w-[calc(100%-1.5rem)] px-5 py-2.5 rounded-3xl text-sm font-semibold text-center shadow-elevation-3 backdrop-blur-md bg-zinc-900/95 text-zinc-100 flex items-center gap-2">
+          <div className="absolute top-14 sm:top-[calc(var(--map-top,0px)+0.75rem)] left-1/2 -translate-x-1/2 z-30 w-max max-w-[calc(100%-1.5rem)] px-5 py-2.5 rounded-3xl text-sm font-semibold text-center shadow-elevation-3 backdrop-blur-md border border-emerald-400/40 bg-zinc-900/95 text-zinc-100 flex items-center gap-2">
             <span>
               {routePickerJustClosedLoop
                 ? "Route closed. Click Undo to reopen"
@@ -6037,25 +6102,25 @@ export default function CampaignMap({
                   : `Keep clicking to draw the route (${routePickerVertexCount} node${routePickerVertexCount === 1 ? "" : "s"})`}
             </span>
           </div>
-          <div className="absolute bottom-20 left-3 right-3 sm:left-1/2 sm:right-auto sm:w-[26rem] sm:-translate-x-1/2 z-30 flex flex-col gap-2 p-2.5 rounded-3xl bg-zinc-950/95 backdrop-blur-md shadow-elevation-3 border border-zinc-700/60">
+          <div className="absolute bottom-[calc(var(--bottom-nav-h,0px)+5rem)] left-3 right-3 sm:left-1/2 sm:right-auto sm:w-[26rem] sm:-translate-x-1/2 z-30 flex flex-col gap-2 p-2.5 rounded-3xl bg-zinc-950/95 backdrop-blur-md shadow-elevation-3 border border-zinc-700/60">
             <div className="flex gap-2">
               <button
                 onClick={handleUndoRouteVertex}
                 disabled={routePickerVertexCount === 0}
-                className="min-h-12 flex-1 px-4 bg-zinc-700 hover:bg-zinc-600 disabled:opacity-40 text-white text-sm font-bold rounded-full transition-[background-color,transform] duration-150 active:scale-[0.96] touch-manipulation"
+                className="min-h-12 flex-1 px-4 bg-zinc-800 hover:bg-zinc-700 border border-white/15 disabled:opacity-40 text-zinc-100 text-sm font-semibold rounded-full transition-[background-color,transform] duration-150 active:scale-[0.96] touch-manipulation"
               >
                 Undo
               </button>
               <button
                 onClick={handleClearRouteVertices}
                 disabled={routePickerVertexCount === 0}
-                className="min-h-12 flex-1 px-4 bg-zinc-700 hover:bg-zinc-600 disabled:opacity-40 text-white text-sm font-bold rounded-full transition-[background-color,transform] duration-150 active:scale-[0.96] touch-manipulation"
+                className="min-h-12 flex-1 px-4 bg-zinc-800 hover:bg-zinc-700 border border-white/15 disabled:opacity-40 text-zinc-100 text-sm font-semibold rounded-full transition-[background-color,transform] duration-150 active:scale-[0.96] touch-manipulation"
               >
                 Clear
               </button>
               <button
                 onClick={onRoutePickerCancel}
-                className="min-h-12 flex-1 px-4 bg-zinc-700 hover:bg-zinc-600 disabled:opacity-40 text-white text-sm font-bold rounded-full transition-[background-color,transform] duration-150 active:scale-[0.96] touch-manipulation"
+                className="min-h-12 flex-1 px-4 bg-zinc-800 hover:bg-zinc-700 border border-white/15 disabled:opacity-40 text-zinc-100 text-sm font-semibold rounded-full transition-[background-color,transform] duration-150 active:scale-[0.96] touch-manipulation"
               >
                 Cancel
               </button>
@@ -6072,7 +6137,7 @@ export default function CampaignMap({
       )}
 
       {!pinPickerActive && !areaPickerActive && !routePickerActive && !(campaign.geo_unit?.includes("h3_hex") ?? false) && (
-        <div className="absolute z-10 focus-within:z-30 left-3 right-3 sm:right-auto sm:w-auto sm:max-w-[calc(100%-4.5rem)] sm:flex-row sm:flex-wrap top-3 sm:top-[calc(var(--map-top,0px)+0.75rem)] flex flex-col gap-2 items-start pointer-events-none [&>*]:pointer-events-auto">
+        <div className={`absolute ${eventsExpanded ? "z-30" : "z-10"} focus-within:z-30 left-3 right-3 sm:right-auto sm:w-auto sm:max-w-[calc(100%-4.5rem)] sm:flex-row sm:flex-wrap top-3 sm:top-[calc(var(--map-top,0px)+0.75rem)] flex flex-col gap-2 items-start pointer-events-none [&>*]:pointer-events-auto`}>
           <div className="relative z-20 h-11 w-full sm:w-[32rem] pl-[3.25rem] pr-[9.25rem] focus-within:pr-0">
             {(
               <form
@@ -6148,22 +6213,30 @@ export default function CampaignMap({
           </div>
           {geoSearchError && <p className="sm:basis-full text-xs text-red-300 px-3 py-1 rounded-full bg-zinc-900/90 backdrop-blur-md">{geoSearchError}</p>}
           {(statsChip || activeEvents.length > 0) && (
-            <div className="flex w-full max-w-full flex-nowrap items-center gap-2 pr-14 sm:w-auto sm:pr-0">
+            <div className="flex w-full max-w-full flex-nowrap items-center gap-2 sm:w-auto">
               {statsChip}
               {activeEvents.length > 0 && (
                 <button
                   onClick={() => setEventsExpanded((e) => !e)}
                   aria-expanded={eventsExpanded}
-                  className="inline-flex shrink-0 items-center gap-1.5 h-10 px-3 rounded-full bg-red-950/90 backdrop-blur-md shadow-elevation-3 text-red-200 text-xs font-semibold transition-transform duration-150 active:scale-[0.96] touch-manipulation"
+                  className={`inline-flex shrink-0 items-center gap-2 h-12 sm:h-14 pl-3 pr-1.5 sm:pr-2 rounded-2xl ${eventsExpanded ? "bg-zinc-800" : "bg-zinc-900/90 hover:bg-zinc-800"} border border-zinc-700 backdrop-blur-md shadow-elevation-3 text-zinc-100 transition-[background-color,transform] duration-150 active:scale-[0.97] touch-manipulation`}
                 >
-                  <span className="w-1.5 h-1.5 rounded-full bg-red-400 animate-pulse" aria-hidden="true" />
-                  {activeEvents.length} hotspot{activeEvents.length > 1 ? "s" : ""}
+                  <span className="relative flex h-2.5 w-2.5 shrink-0" aria-hidden="true"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-orange-400/60 motion-reduce:hidden" /><span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-orange-500" /></span>
+                  <span className="flex flex-col items-start leading-none">
+                    <span className="text-[15px] sm:text-xl font-black tracking-tight text-zinc-50">{activeEvents.length}</span>
+                    <span className="mt-1 text-[8px] sm:text-[10px] font-bold uppercase tracking-[0.08em] sm:tracking-[0.14em] text-orange-400">hotspot{activeEvents.length > 1 ? "s" : ""}</span>
+                  </span>
+                  <span className={`grid place-items-center w-6 h-6 sm:w-7 sm:h-7 shrink-0 rounded-full transition-colors ${eventsExpanded ? "bg-orange-500 text-orange-950" : "bg-zinc-800 text-orange-400"}`} aria-hidden="true">
+                    <svg className={`w-3 h-3 transition-transform duration-200 ${eventsExpanded ? "rotate-180" : ""}`} viewBox="0 0 12 12" fill="none">
+                      <path d="M2 4l4 4 4-4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                  </span>
                 </button>
               )}
             </div>
           )}
           {activeEvents.length > 0 && eventsExpanded && (
-            <div className="flex w-full flex-col gap-2 max-h-[40dvh] overflow-y-auto pr-14 sm:basis-full sm:max-w-[32rem] sm:pr-0">
+            <div className="flex w-full flex-col gap-2 max-h-[40dvh] overflow-y-auto overscroll-contain pr-14 sm:basis-full sm:max-w-[32rem] sm:pr-0">
               {activeEvents.map((event) => {
                 const primaryId = eventGeoUnitIdsRef.current[event.id]?.[0] ?? event.geo_unit_id ?? "";
                 const centroid = eventCentroidsRef.current[primaryId];
@@ -6175,12 +6248,20 @@ export default function CampaignMap({
                         map.current.flyTo({ center: [centroid.lng, centroid.lat], zoom: 13, duration: 800 });
                       }
                     }}
-                    className={`px-4 py-2.5 bg-red-950/90 rounded-2xl backdrop-blur-md shadow-elevation-3 transition-[background-color,transform] duration-150${centroid ? " cursor-pointer hover:bg-red-900/90 active:scale-[0.97] touch-manipulation" : ""}`}
+                    className={`relative flex shrink-0 items-center gap-3 p-3.5 bg-zinc-900 border border-zinc-800 rounded-2xl transition-[background-color,transform] duration-150${centroid ? " cursor-pointer hover:bg-zinc-800 active:scale-[0.97] touch-manipulation" : ""}`}
                   >
-                    <p className="text-red-200 text-xs font-semibold">{event.title}</p>
-                    {event.description && (
-                      <p className="text-red-300/80 text-xs mt-0.5">{event.description}</p>
-                    )}
+                    <span aria-hidden="true" className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-orange-500/15 text-base">🔥</span>
+                    <div className="flex min-w-0 flex-1 items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-zinc-50 text-base font-extrabold leading-tight">{event.title}</p>
+                        {event.description && (
+                          <p className="text-zinc-400 text-xs mt-0.5">{event.description}</p>
+                        )}
+                      </div>
+                      {centroid && (
+                        <span className="shrink-0 rounded-full bg-orange-500 px-3 py-1.5 text-[10px] font-extrabold uppercase tracking-widest text-orange-950">Fly to</span>
+                      )}
+                    </div>
                   </div>
                 );
               })}
@@ -6190,9 +6271,9 @@ export default function CampaignMap({
       )}
 
       {tilesLoading && (
-        <div className="absolute top-4 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 px-2 py-1 bg-zinc-900/80 rounded shadow-elevation-2 backdrop-blur-sm">
+        <div className="absolute top-[calc(var(--map-top,0px)+4rem)] sm:top-[calc(var(--map-top,0px)+0.75rem)] left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 h-8 px-3 bg-zinc-900/90 border border-white/15 rounded-full shadow-elevation-2 backdrop-blur-md">
           <div className="w-3 h-3 rounded-full border-2 border-zinc-600 border-t-zinc-300 animate-spin" />
-          <span className="text-zinc-400 text-xs">Loading map…</span>
+          <span className="text-zinc-300 text-xs font-medium">Loading map…</span>
         </div>
       )}
 
@@ -6202,7 +6283,7 @@ export default function CampaignMap({
         // to overlap each other and the left-side ContributionPanel controls on
         // narrow viewports. Collapsed, this is one small button; expanded, it's a
         // fixed-width panel that grows upward, matching common map-app "Layers" menus.
-        <div className={`absolute bottom-14 sm:bottom-12 flex flex-col items-end gap-2 text-xs w-[min(88vw,18rem)] ${legendOpen ? "right-14 z-40" : "right-4 z-10"}`}>
+        <div className={`absolute bottom-[calc(var(--bottom-nav-h,0px)+3.5rem)] sm:bottom-12 flex flex-col items-end gap-2 text-xs w-[min(88vw,18rem)] ${legendOpen ? "right-14 z-40" : "right-4 z-10"}`}>
           <button
             onClick={() => setLegendOpen((v) => !v)}
             className="relative flex items-center gap-2 h-11 pl-3.5 pr-4 bg-zinc-900/90 rounded-full backdrop-blur-md shadow-elevation-3 text-sm font-semibold text-zinc-100 transition-[background-color,transform] duration-150 hover:bg-zinc-800/90 active:scale-[0.96] touch-manipulation"
@@ -6222,7 +6303,7 @@ export default function CampaignMap({
                       : showBoroughStats ? "Borough"
                         : "City"
                   } stats layer is on`}
-                className="absolute -top-1.5 -right-1.5 flex items-center justify-center w-4 h-4 rounded-full bg-emerald-500 text-emerald-950 text-[9px] font-bold leading-none shadow"
+                className="absolute -top-0.5 -right-0.5 flex items-center justify-center w-4 h-4 rounded-full bg-emerald-500 text-emerald-950 text-[9px] font-bold leading-none shadow"
               >
                 {showZipStats ? "Z" : showAnyNeighborhoodStats ? "N" : showBoroughStats ? "B" : "C"}
               </span>
@@ -6254,7 +6335,7 @@ export default function CampaignMap({
                         type="button"
                         onClick={() => { onStyleChange(s.id); setLegendOpen(false); }}
                         aria-pressed={activeStyle === s.id}
-                        className={`flex-1 min-h-9 rounded-full px-3 text-xs font-medium transition-[background-color,color,transform] duration-150 active:scale-[0.95] touch-manipulation ${activeStyle === s.id ? "bg-zinc-600 text-zinc-100" : "bg-zinc-800 text-zinc-400 hover:text-zinc-200"}`}
+                        className={`flex-1 min-h-9 rounded-full px-3 text-xs font-semibold ring-1 ring-inset transition-[background-color,color,box-shadow,transform] duration-150 active:scale-[0.95] touch-manipulation ${activeStyle === s.id ? "bg-zinc-600 text-zinc-100 ring-emerald-400/70" : "bg-zinc-800 text-zinc-400 ring-white/15 hover:text-zinc-200 hover:ring-white/30"}`}
                       >
                         {s.label}
                       </button>
@@ -6278,52 +6359,55 @@ export default function CampaignMap({
                         : `Tap ${isUkViewport ? "Postcodes" : "Zip codes"} below to see how each area is doing.`}
                     </p>
                   )}
-                  {([
-                    { caption: null as string | null, badges: null as string[] | null, opts: [{ id: "zip", label: isUkViewport ? "Postcodes" : "Zip codes" }, ...(campaign.slug === "trash-war" ? [{ id: "borough", label: "NYC Boroughs" }] : [])] },
-                    ...(campaign.slug === "trash-war" ? [
-                      { caption: null as string | null, badges: ["NYC", "PHL", "CHI", "LA"] as string[] | null, opts: [{ id: "neighborhood", label: "Neighborhood" }, { id: "city", label: "Cities" }] },
-                    ] : []),
-                  ]).map((group, gi) => (
-                    <div key={gi} className={group.badges ? "mx-2 mb-1.5 p-2 rounded-2xl bg-sky-500/10 ring-1 ring-inset ring-sky-400/25" : "px-2 pb-1.5"}>
-                      {group.badges && (
-                        <div className="px-1 pb-2 flex flex-wrap gap-1">
-                          {group.badges.map((b) => (
-                            <span key={b} className="px-2 py-0.5 rounded-full bg-sky-400/20 text-[11px] font-bold tracking-wide text-sky-200">{b}</span>
-                          ))}
+                  {(() => {
+                    const geoToggle = (
+                      id: string,
+                      label: string,
+                      checked: boolean,
+                      set: (show: boolean) => void,
+                    ) => (
+                      <label
+                        key={id}
+                        className={`flex items-center gap-1 rounded-xl min-h-10 px-1.5 cursor-pointer select-none border transition-[background-color,border-color,transform] duration-150 active:scale-[0.97] touch-manipulation ${checked ? "bg-emerald-400/10 border-emerald-400/50" : "bg-zinc-800/60 border-white/15 hover:border-white/30"}`}
+                      >
+                        <input
+                          type="checkbox"
+                          role="switch"
+                          checked={checked}
+                          onChange={(e) => {
+                            set(e.target.checked);
+                            if (e.target.checked) setLegendOpen(false);
+                          }}
+                          className="peer sr-only"
+                        />
+                        <span className={`flex-1 min-w-0 text-[11px] font-medium truncate ${checked ? "text-zinc-100" : "text-zinc-400"} ${zipStatsHint && id === "zip" ? "rounded-md px-1 -mx-1 outline outline-2 outline-offset-2 outline-emerald-400" : ""}`}>{label}</span>
+                        <span aria-hidden="true" className={`relative w-7 h-4 shrink-0 rounded-full transition-colors duration-150 ${checked ? "bg-emerald-400" : "bg-zinc-700"}`}>
+                          <span className={`absolute top-0.5 left-0.5 w-3 h-3 rounded-full bg-white shadow transition-transform duration-150 ${checked ? "translate-x-3" : ""}`} />
+                        </span>
+                      </label>
+                    );
+                    return (
+                      <>
+                        <div className="grid grid-cols-2 gap-2 px-2">
+                          {geoToggle("zip", isUkViewport ? "Postcodes" : "Zip codes", showZipStats, setShowZipStats)}
+                          {campaign.slug === "trash-war" && geoToggle("borough", "Boroughs", showBoroughStats, setShowBoroughStats)}
                         </div>
-                      )}
-                      <div className="flex flex-wrap gap-1.5">
-                        {group.opts.map((opt) => {
-                          const active =
-                            opt.id === "zip" ? showZipStats
-                              : opt.id === "neighborhood" ? showAnyNeighborhoodStats
-                                : opt.id === "borough" ? showBoroughStats
-                                  : showCityStats;
-                          const setActive =
-                            opt.id === "zip" ? setShowZipStats
-                              : opt.id === "neighborhood" ? setShowAnyNeighborhoodStats
-                                : opt.id === "borough" ? setShowBoroughStats
-                                  : setShowCityStats;
-                          return (
-                            <button
-                              key={opt.id}
-                              onClick={() => {
-                                setActive(!active);
-                                if (!active) setLegendOpen(false);
-                              }}
-                              aria-pressed={active}
-                              className={`inline-flex items-center min-h-9 px-3.5 text-[13px] font-semibold rounded-full cursor-pointer transition-[background-color,color,transform] duration-150 active:scale-[0.96] touch-manipulation ${active
-                                  ? "bg-emerald-400 text-emerald-950"
-                                  : "bg-zinc-800 text-zinc-300 hover:bg-zinc-700 hover:text-zinc-100"
-                                } ${zipStatsHint && opt.id === "zip" ? "ring-2 ring-emerald-400 ring-offset-2 ring-offset-zinc-900" : ""}`}
-                            >
-                              {opt.label}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  ))}
+                        {campaign.slug === "trash-war" && (
+                          <div className="mx-2 mb-1.5 mt-2 p-1 rounded-2xl bg-sky-500/10 ring-1 ring-inset ring-sky-400/25">
+                            <div className="px-1.5 pt-0.5 pb-1.5 flex flex-wrap gap-1">
+                              {["NYC", "PHL", "CHI", "LA"].map((b) => (
+                                <span key={b} className="px-2 py-0.5 rounded-full bg-sky-400/20 text-[11px] font-bold tracking-wide text-sky-200">{b}</span>
+                              ))}
+                            </div>
+                            <div className="grid grid-cols-[1.45fr_1fr] gap-2">
+                              {geoToggle("neighborhood", "Neighborhoods", showAnyNeighborhoodStats, setShowAnyNeighborhoodStats)}
+                              {geoToggle("city", "Cities", showCityStats, setShowCityStats)}
+                            </div>
+                          </div>
+                        )}
+                      </>
+                    );
+                  })()}
                   <div className="my-1 mx-2 border-t border-zinc-800" />
                 </>
               )}
@@ -6400,6 +6484,7 @@ export default function CampaignMap({
                         setShowGroupTerritory(false);
                         setShowIndividualTerritory(false);
                         setShowUnclaimedTerritory(false);
+                        clearStatsToggles();
                       }}
                       className="flex-1 min-h-9 rounded-full bg-zinc-800 text-zinc-300 hover:text-zinc-100 hover:bg-zinc-700 active:scale-[0.96] transition-[background-color,color,transform] duration-150 text-xs font-semibold touch-manipulation"
                     >
@@ -6868,10 +6953,10 @@ export default function CampaignMap({
           config && typeof config === "object" && !Array.isArray(config) && "multiplier" in config
             ? (config as { multiplier?: number }).multiplier
             : undefined;
-        const cardBorderCls = isTimedEvent ? "border-amber-700/50" : "border-red-700/50";
+        const cardBorderCls = "border-zinc-800";
         const badgeImgBorderCls = isTimedEvent ? "border-amber-700/50" : "border-red-700/50";
         const badgeBgCls = isTimedEvent ? "bg-amber-950/60 border-amber-700/50" : "bg-red-950/60 border-red-700/50";
-        const infoTextCls = isTimedEvent ? "text-amber-300" : "text-red-300";
+        const infoTextCls = isTimedEvent ? "text-amber-300" : "text-orange-300";
         return (
           <BodyPortal>
             <div
@@ -6879,9 +6964,10 @@ export default function CampaignMap({
               onClick={() => setSelectedEvent(null)}
             >
               <div
-                className={`relative max-w-sm w-full bg-zinc-900 border ${cardBorderCls} rounded-xl p-5 shadow-2xl`}
+                className={`relative overflow-hidden max-w-sm w-full bg-zinc-900 border ${cardBorderCls} rounded-[20px] p-5 pt-6 shadow-elevation-4`}
                 onClick={(e) => e.stopPropagation()}
               >
+                <span aria-hidden="true" className={`absolute inset-x-0 top-0 h-1.5 ${isTimedEvent ? "bg-amber-400" : "bg-orange-500"}`} />
                 <IconButton
                   onClick={() => setSelectedEvent(null)}
                   className="absolute top-3 right-3 bg-black/40 text-white hover:bg-black/60 active:bg-black/60 active:scale-[0.92] transition-[background-color,transform] duration-150 touch-manipulation text-lg leading-none"
@@ -6902,22 +6988,22 @@ export default function CampaignMap({
                       {badgeEmoji}
                     </div>
                   )}
-                  <h3 className="text-lg font-semibold text-white">{selectedEvent.title}</h3>
+                  <h3 className="text-lg font-semibold text-white pr-10">{selectedEvent.title}</h3>
                 </div>
                 {selectedEvent.description && (
                   <p className="text-sm text-zinc-300 mb-3">{selectedEvent.description}</p>
                 )}
-                <div className={`flex flex-col gap-1.5 text-sm ${infoTextCls}`}>
+                <div className="flex flex-wrap gap-2 text-xs font-bold">
                   {typeof multiplier === "number" && (
-                    <p>{badgeEmoji} {multiplier}× score multiplier</p>
+                    <span className={`rounded-full border px-3 py-1.5 ${isTimedEvent ? "border-amber-400/40 bg-amber-400/10" : "border-orange-400/40 bg-orange-400/10"} ${infoTextCls}`}>{badgeEmoji} {multiplier}× score</span>
                   )}
-                  <p>
+                  <span className="rounded-full border border-zinc-700 bg-zinc-800/60 px-3 py-1.5 text-zinc-200">
                     {selectedEvent.ends_at
                       ? `Ends ${new Date(selectedEvent.ends_at).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`
                       : "No end date"}
-                  </p>
+                  </span>
                   {areaCount > 0 && (
-                    <p>Applies to {areaCount} area{areaCount > 1 ? "s" : ""}</p>
+                    <span className="rounded-full border border-zinc-700 bg-zinc-800/60 px-3 py-1.5 text-zinc-200">{areaCount} area{areaCount > 1 ? "s" : ""}</span>
                   )}
                 </div>
               </div>

@@ -3130,7 +3130,7 @@ function ActiveClaimBadge({
   return (
     <button
       onClick={onClick}
-      className={`absolute top-[5.5rem] sm:top-4 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 px-3 py-1.5 rounded-full border text-xs font-medium backdrop-blur-sm shadow-elevation-3 transition-[background-color,transform] duration-150 active:scale-[0.96] touch-manipulation ${countdown.expired
+      className={`absolute top-[5.5rem] sm:top-[calc(var(--map-top,0px)+1rem)] left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 px-3 py-1.5 rounded-full border text-xs font-medium backdrop-blur-sm shadow-elevation-3 transition-[background-color,transform] duration-150 active:scale-[0.96] touch-manipulation ${countdown.expired
         ? "border-red-800/60 bg-red-950/80 text-red-300 hover:bg-red-900/80 active:bg-red-900/80 active:scale-[0.97]"
         : "border-violet-800/60 bg-violet-950/80 text-violet-200 hover:bg-violet-900/80 active:bg-violet-900/80 active:scale-[0.97]"
         }`}
@@ -4658,7 +4658,7 @@ export default function ContributionPanel({
             setMode("contribute");
             gps.capture();
           }}
-          className="absolute top-[5.5rem] sm:top-4 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 px-3 py-1.5 rounded-full border border-amber-800/60 bg-amber-950/80 text-amber-200 text-xs font-medium backdrop-blur-sm shadow-glow-amber transition-[background-color,transform] duration-150 hover:bg-amber-900/80 active:scale-[0.96] touch-manipulation"
+          className="absolute top-[5.5rem] sm:top-[calc(var(--map-top,0px)+1rem)] left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 px-3 py-1.5 rounded-full border border-amber-800/60 bg-amber-950/80 text-amber-200 text-xs font-medium backdrop-blur-sm shadow-glow-amber transition-[background-color,transform] duration-150 hover:bg-amber-900/80 active:scale-[0.96] touch-manipulation"
         >
           <span className="text-sm">🎯</span>
           <span>Finish logging your hotspot cleanup to earn points</span>
@@ -4679,7 +4679,7 @@ export default function ContributionPanel({
         />
       )}
       {!pinPickerActive && (
-        <div className="absolute bottom-4 left-4 z-10 flex flex-col gap-3 sm:gap-2 items-start">
+        <div className="absolute bottom-[calc(var(--bottom-nav-h,0px)+1rem)] left-4 z-10 flex flex-col gap-3 sm:gap-2 items-start">
           {(pendingAction === "log" || pendingAction === "route") && !logHostExpanded && (
             <button type="button" onClick={onPendingActionConsumed} className="text-left touch-manipulation">
               <GuideNote>
@@ -4700,7 +4700,7 @@ export default function ContributionPanel({
                     whileTap={{ scale: 0.9 }}
                     animate={{ rotate: logHostExpanded ? 45 : 0 }}
                     transition={{ type: "spring", stiffness: 500, damping: 30 }}
-                    className={`absolute top-0 left-0 flex items-center justify-center w-14 h-14 rounded-full transition-colors duration-150 text-2xl backdrop-blur-sm shadow-elevation-3 touch-manipulation ${modernActions ? "bg-zinc-900/90 hover:bg-zinc-800 active:bg-zinc-800 ring-1 ring-inset ring-white/10 text-zinc-100" : "bg-zinc-900/90 hover:bg-zinc-800 active:bg-zinc-800 border border-zinc-700"} ${pendingAction === "log" || pendingAction === "route" ? GUIDE_OUTLINE : ""}`}
+                    className={`absolute top-0 left-0 flex items-center justify-center w-14 h-14 rounded-full transition-colors duration-150 text-2xl backdrop-blur-sm shadow-elevation-3 touch-manipulation ${modernActions ? "bg-green-600 hover:bg-green-500 active:bg-green-500 border-2 border-green-500 text-white" : "bg-zinc-900/90 hover:bg-zinc-800 active:bg-zinc-800 border border-zinc-700"} ${pendingAction === "log" || pendingAction === "route" ? GUIDE_OUTLINE : ""}`}
                   >
                     {modernActions ? <svg className="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg> : logHostExpanded ? "+" : btn.icon}
                   </motion.button>
@@ -4717,16 +4717,16 @@ export default function ContributionPanel({
                           exit={{ opacity: 0, x: 0, y: 0, scale: 0.4 }}
                           transition={{ type: "spring", stiffness: 420, damping: 30 }}
                           whileTap={{ scale: 0.9 }}
-                          className={`absolute top-0 left-0 flex flex-col items-center justify-center gap-0.5 w-12 h-12 rounded-full bg-zinc-900/95 hover:bg-zinc-800 active:bg-zinc-800 transition-colors duration-150 border border-zinc-700 backdrop-blur-sm shadow-elevation-3 touch-manipulation ${pendingAction === "log" || pendingAction === "route" ? GUIDE_OUTLINE : ""}`}
+                          className={`absolute top-0 left-0 flex flex-col items-center justify-center gap-0.5 w-12 h-12 rounded-full ${modernActions ? "bg-green-600 hover:bg-green-500 active:bg-green-500 border-2 border-green-500" : "bg-zinc-900/95 hover:bg-zinc-800 active:bg-zinc-800 border border-zinc-700"} transition-colors duration-150 backdrop-blur-sm shadow-elevation-3 touch-manipulation ${pendingAction === "log" || pendingAction === "route" ? GUIDE_OUTLINE : ""}`}
                         >
                           {modernActions && campaignContributionType === "cleanup" ? (
-                            <svg className="w-5 h-5 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <svg className="w-5 h-5 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                               <path d="M6 8h12l-1 12H7L6 8ZM9 8V6a3 3 0 0 1 6 0v2M9.5 14l2 2 3-3.5" />
                             </svg>
                           ) : (
                             <span className="text-base leading-none">{btn.icon}</span>
                           )}
-                          <span className={`leading-none text-zinc-300 ${modernActions ? "text-[9px] font-semibold" : "text-[8px]"}`}>Log</span>
+                          <span className={`leading-none ${modernActions ? "text-white text-[9px] font-extrabold" : "text-zinc-300 text-[8px]"}`}>Log</span>
                         </motion.button>
                         <motion.button
                           key="event"
@@ -4734,27 +4734,27 @@ export default function ContributionPanel({
                           title="Host Event"
                           aria-label="Host Event"
                           initial={{ opacity: 0, x: 0, y: 0, scale: 0.4 }}
-                          animate={{ opacity: 1, x: 66, y: -38, scale: 1 }}
+                          animate={{ opacity: 1, x: 64, y: -46, scale: 1 }}
                           exit={{ opacity: 0, x: 0, y: 0, scale: 0.4 }}
                           transition={{ type: "spring", stiffness: 420, damping: 30, delay: 0.03 }}
                           whileTap={{ scale: 0.9 }}
-                          className="absolute top-0 left-0 flex flex-col items-center justify-center gap-0.5 w-12 h-12 rounded-full bg-zinc-900/95 hover:bg-zinc-800 active:bg-zinc-800 transition-colors duration-150 border border-sky-800/60 backdrop-blur-sm shadow-elevation-3 touch-manipulation"
+                          className={`absolute top-0 left-0 flex flex-col items-center justify-center gap-0.5 w-12 h-12 rounded-full ${modernActions ? "bg-sky-500 hover:bg-sky-400 active:bg-sky-400 border-2 border-sky-600 text-white" : "bg-zinc-900/95 hover:bg-zinc-800 active:bg-zinc-800 border border-sky-800/60"} transition-colors duration-150 backdrop-blur-sm shadow-elevation-3 touch-manipulation`}
                         >
                           {modernActions ? (
-                            <svg className="w-5 h-5 text-sky-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <svg className="w-5 h-5 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                               <rect x="3" y="4" width="18" height="18" rx="2" />
                               <path d="M16 2v4M8 2v4M3 10h18" />
                             </svg>
                           ) : (
                             <span className="text-base leading-none">📅</span>
                           )}
-                          <span className={`leading-none text-sky-300 ${modernActions ? "text-[9px] font-semibold" : "text-[8px]"}`}>Event</span>
+                          <span className={`leading-none ${modernActions ? "text-white text-[9px] font-extrabold" : "text-sky-300 text-[8px]"}`}>Event</span>
                         </motion.button>
                       </>
                     )}
                   </AnimatePresence>
                 </div>
-                <span className={`text-zinc-300 text-sm font-medium bg-zinc-900/90 backdrop-blur-sm shadow-elevation-2 ${modernActions ? "px-3 py-1.5 rounded-full" : "border border-zinc-700 px-2 py-1 rounded-lg"}`}>
+                <span className={`text-sm font-medium backdrop-blur-sm shadow-elevation-2 ${modernActions ? "px-3 py-1.5 rounded-full border-2 border-green-500 bg-green-600 text-white font-bold" : "text-zinc-300 bg-zinc-900/90 border border-zinc-700 px-2 py-1 rounded-lg"}`}>
                   Cleanup
                 </span>
               </div>
@@ -4762,10 +4762,10 @@ export default function ContributionPanel({
               <button
                 onClick={openContribute}
                 className={(modernActions
-                  ? "flex items-center gap-2 h-11 pl-3.5 pr-4 rounded-full bg-zinc-900/90 hover:bg-zinc-800 text-zinc-100 text-sm backdrop-blur-md shadow-elevation-3 font-semibold transition-[background-color,transform] duration-150 active:scale-[0.96] touch-manipulation"
+                  ? "flex items-center gap-2 h-12 pl-4 pr-5 rounded-full bg-green-600 hover:bg-green-500 border-2 border-green-500 text-white text-sm shadow-elevation-3 font-bold transition-[background-color,transform] duration-150 active:scale-[0.96] touch-manipulation"
                   : "flex items-center gap-2 px-4 py-2 bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-700 rounded-lg text-zinc-200 text-sm font-medium backdrop-blur-sm transition-[background-color,transform] duration-150 active:scale-[0.96] shadow-elevation-3 touch-manipulation") + (pendingAction === "log" || pendingAction === "route" ? ` ${GUIDE_OUTLINE}` : "")}
               >
-                {modernActions && campaignContributionType === "cleanup" ? <><svg className="w-4 h-4 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg> {btn.label}</> : <>{btn.icon} {btn.label}</>}
+                {modernActions && campaignContributionType === "cleanup" ? <><svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 8h12l-1 12H7L6 8ZM9 8V6a3 3 0 0 1 6 0v2M9.5 14l2 2 3-3.5" /></svg> {btn.label}</> : <>{btn.icon} {btn.label}</>}
               </button>
             )}
             {isSolarpunk && (
@@ -4784,19 +4784,19 @@ export default function ContributionPanel({
             <button
               onClick={openContribute}
               className={(modernActions
-                ? "flex items-center gap-2 h-11 pl-3.5 pr-4 rounded-full bg-zinc-900/90 hover:bg-zinc-800 text-zinc-100 text-sm backdrop-blur-md shadow-elevation-3 font-semibold transition-[background-color,transform] duration-150 active:scale-[0.96] touch-manipulation"
+                ? "flex items-center gap-2 h-12 pl-4 pr-5 rounded-full bg-green-600 hover:bg-green-500 border-2 border-green-500 text-white text-sm shadow-elevation-3 font-bold transition-[background-color,transform] duration-150 active:scale-[0.96] touch-manipulation"
                 : "flex items-center gap-2 px-4 py-2 bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-700 rounded-lg text-zinc-200 text-sm font-medium backdrop-blur-sm transition-[background-color,transform] duration-150 active:scale-[0.97] shadow-elevation-3 touch-manipulation") + (pendingAction === "log" || pendingAction === "route" ? ` ${GUIDE_OUTLINE}` : "")}
             >
-              {modernActions && campaignContributionType === "cleanup" ? <><svg className="w-4 h-4 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg> {btn.label}</> : <>{btn.icon} {btn.label}</>}
+              {modernActions && campaignContributionType === "cleanup" ? <><svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 8h12l-1 12H7L6 8ZM9 8V6a3 3 0 0 1 6 0v2M9.5 14l2 2 3-3.5" /></svg> {btn.label}</> : <>{btn.icon} {btn.label}</>}
             </button>
             {showHostEvent && (
               <button
                 onClick={() => { setMode("host_event"); setHostEventOverrideCoords(null); gps.capture(); }}
                 className={modernActions
-                  ? "flex items-center gap-2 h-11 px-4 rounded-full bg-zinc-900/90 hover:bg-zinc-800 text-sky-300 text-sm backdrop-blur-md shadow-elevation-3 font-semibold transition-[background-color,transform] duration-150 active:scale-[0.96] touch-manipulation"
+                  ? "flex items-center gap-2 h-11 px-4 rounded-full bg-sky-500 hover:bg-sky-400 border-2 border-sky-600 text-white text-sm shadow-elevation-3 font-bold transition-[background-color,transform] duration-150 active:scale-[0.96] touch-manipulation"
                   : "flex items-center gap-2 px-4 py-2 bg-zinc-900/90 hover:bg-zinc-800 border border-sky-800/60 rounded-lg text-sky-300 text-sm font-medium backdrop-blur-sm transition-[background-color,transform] duration-150 active:scale-[0.97] shadow-elevation-3 touch-manipulation"}
               >
-                {modernActions ? <><svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" /></svg> Host Event</> : <>📅 Host Event</>}
+                {modernActions ? <><svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2" /><path d="M16 2v4M8 2v4M3 10h18M12 14v4M10 16h4" /></svg> Host Event</> : <>📅 Host Event</>}
               </button>
             )}
             {isSolarpunk && (
@@ -4832,24 +4832,23 @@ export default function ContributionPanel({
                 gps.capture();
               }}
               className={(modernActions
-                ? "flex items-center gap-2 h-11 px-4 rounded-full bg-zinc-900/90 hover:bg-zinc-800 text-zinc-200 text-sm backdrop-blur-md shadow-elevation-3 font-semibold transition-[background-color,transform] duration-150 active:scale-[0.96] touch-manipulation"
+                ? "flex items-center gap-2 h-11 px-4 rounded-full bg-orange-600 hover:bg-orange-500 border-2 border-orange-400 text-white text-sm shadow-elevation-3 font-bold transition-[background-color,transform] duration-150 active:scale-[0.96] touch-manipulation"
                 : "flex items-center gap-2 px-4 py-2 bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-700 rounded-lg text-zinc-200 text-sm font-medium backdrop-blur-sm transition-[background-color,transform] duration-150 active:scale-[0.97] shadow-elevation-3 touch-manipulation") + (pendingAction === "report" ? ` ${GUIDE_OUTLINE}` : "")}
             >
-              {modernActions ? <><svg className="w-4 h-4 text-amber-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m10.3 3.9-8.2 14.2A2 2 0 0 0 3.8 21h16.4a2 2 0 0 0 1.7-2.9L13.7 3.9a2 2 0 0 0-3.4 0Z" /><path d="M12 9v4M12 17h.01" /></svg> Report Trash</> : <>⚠️ Report Trash</>}
+              {modernActions ? <><svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m10.3 3.9-8.2 14.2A2 2 0 0 0 3.8 21h16.4a2 2 0 0 0 1.7-2.9L13.7 3.9a2 2 0 0 0-3.4 0Z" /><path d="M12 9v4M12 17h.01" /></svg> Report Trash</> : <>⚠️ Report Trash</>}
             </button>
           )}
           {onStyleChange && (
             // Mobile gets this toggle inside the Layers panel (CampaignMap) so it doesn't crowd the action buttons or cover the map attribution
             <div className="self-start hidden sm:flex flex-wrap gap-2">
-              <div className={`flex gap-0.5 p-1 bg-zinc-900/90 backdrop-blur-sm shadow-elevation-3 ${modernActions ? "rounded-full" : "border border-zinc-700/60 rounded-lg"}`}>
+              <div className={`flex gap-0.5 p-1 bg-zinc-900/90 backdrop-blur-sm shadow-elevation-3 ${modernActions ? "rounded-full border border-white/15" : "border border-zinc-700/60 rounded-lg"}`}>
                 {MAP_STYLES.map((s) => (
                   <button
                     key={s.id}
                     onClick={() => onStyleChange(s.id)}
-                    className={`px-2.5 py-1 text-xs font-medium transition-[background-color,color,transform] duration-150 active:scale-[0.95] touch-manipulation ${modernActions ? "rounded-full min-h-8 px-3" : "rounded-md"} ${activeMapStyle === s.id
-                      ? "bg-zinc-600 text-zinc-100"
-                      : "text-zinc-500 hover:text-zinc-200 hover:bg-zinc-800 active:text-zinc-200 active:bg-zinc-800 active:scale-[0.95]"
-                      }`}
+                    className={`px-2.5 py-1 text-xs font-medium transition-[background-color,color,transform] duration-150 active:scale-[0.95] touch-manipulation ${modernActions ? "rounded-full min-h-8 px-3 ring-1 ring-inset" : "rounded-md"} ${activeMapStyle === s.id
+                      ? `bg-zinc-600 text-zinc-100 ${modernActions ? "ring-emerald-400/70" : ""}`
+                      : `text-zinc-500 hover:text-zinc-200 hover:bg-zinc-800 active:text-zinc-200 active:bg-zinc-800 active:scale-[0.95] ${modernActions ? "ring-transparent hover:ring-white/20" : ""}`}`}
                   >
                     {s.label}
                   </button>
