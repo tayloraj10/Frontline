@@ -407,6 +407,52 @@
   --on-accent: #022c22;
 }
 
+/* .legacy-palette pins dark ink/accent values on the map page, which would block the theme.
+   Re-assert the light surface/text values on it so map overlays follow light mode. The accent
+   color scales are deliberately NOT re-asserted: buttons and chips keep their vivid colors in both themes. */
+:root[data-theme="light"] .legacy-palette {
+  --elev-1: 0 1px 2px rgba(20, 20, 30, 0.05);
+  --elev-2: 0 2px 10px rgba(20, 20, 30, 0.07);
+  --elev-3: 0 10px 28px rgba(20, 20, 30, 0.12);
+  --elev-4: 0 20px 44px rgba(20, 20, 30, 0.16);
+  --ink-50: #0a0a0b;
+  --ink-100: #141416;
+  --ink-200: #27272a;
+  --ink-300: #3f3f46;
+  --ink-400: #5b5b63;
+  --ink-500: #76767e;
+  --ink-600: #a1a1aa;
+  --ink-700: #d4d4d8;
+  --ink-800: #e9e9ec;
+  --ink-900: #f4f4f5;
+  --ink-950: #fafafa;
+  --accent-400: #059669;
+  --accent-300: #047857;
+  --on-accent: #ffffff;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) .legacy-palette {
+    --elev-1: 0 1px 2px rgba(20, 20, 30, 0.05);
+    --elev-2: 0 2px 10px rgba(20, 20, 30, 0.07);
+    --elev-3: 0 10px 28px rgba(20, 20, 30, 0.12);
+    --elev-4: 0 20px 44px rgba(20, 20, 30, 0.16);
+    --ink-50: #0a0a0b;
+    --ink-100: #141416;
+    --ink-200: #27272a;
+    --ink-300: #3f3f46;
+    --ink-400: #5b5b63;
+    --ink-500: #76767e;
+    --ink-600: #a1a1aa;
+    --ink-700: #d4d4d8;
+    --ink-800: #e9e9ec;
+    --ink-900: #f4f4f5;
+    --ink-950: #fafafa;
+    --accent-400: #059669;
+    --accent-300: #047857;
+    --on-accent: #ffffff;
+  }
+}
+
 html, body {
   background-color: var(--background);
   color: var(--foreground);
@@ -622,18 +668,22 @@ html, body {
   }
 }
 
-/* MapLibre dark popup theme */
+/* MapLibre popups follow the user theme (zinc tokens are remapped in light mode). */
 .maplibregl-popup-content {
-  background: #18181b !important;
-  border: 1px solid #3f3f46 !important;
+  background: var(--color-zinc-900) !important;
+  border: 1px solid var(--color-zinc-700) !important;
   border-radius: 8px !important;
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.6) !important;
+  box-shadow: var(--elev-3) !important;
   padding: 8px 28px 8px 12px !important;
-  color: #f4f4f5 !important;
+  color: var(--color-zinc-100) !important;
 }
+/* Popup HTML is built with inline dark-theme text colors; remap them. */
+.maplibregl-popup-content [style*="color:#e4e4e7"], .maplibregl-popup-content [style*="color:#f4f4f5"] { color: var(--color-zinc-200) !important; }
+.maplibregl-popup-content [style*="color:#a1a1aa"], .maplibregl-popup-content [style*="color:#71717a"] { color: var(--color-zinc-500) !important; }
+.maplibregl-popup-content [style*="color:#fde68a"] { color: var(--color-amber-300) !important; }
 
 .maplibregl-popup-close-button {
-  color: #a1a1aa !important;
+  color: var(--color-zinc-400) !important;
   top: 4px !important;
   right: 4px !important;
   width: 24px !important;
@@ -643,29 +693,25 @@ html, body {
   border-radius: 6px !important;
 }
 .maplibregl-popup-close-button:hover {
-  color: #f4f4f5 !important;
-  background: rgba(255, 255, 255, 0.1) !important;
+  color: var(--color-zinc-100) !important;
+  background: var(--color-zinc-800) !important;
 }
 
-.maplibregl-popup-anchor-bottom .maplibregl-popup-tip {
-  border-top-color: #18181b !important;
-}
-.maplibregl-popup-anchor-top .maplibregl-popup-tip {
-  border-bottom-color: #18181b !important;
-}
-.maplibregl-popup-anchor-left .maplibregl-popup-tip {
-  border-right-color: #18181b !important;
-}
-.maplibregl-popup-anchor-right .maplibregl-popup-tip {
-  border-left-color: #18181b !important;
-}
+.maplibregl-popup-anchor-bottom .maplibregl-popup-tip,
 .maplibregl-popup-anchor-bottom-left .maplibregl-popup-tip,
 .maplibregl-popup-anchor-bottom-right .maplibregl-popup-tip {
-  border-top-color: #18181b !important;
+  border-top-color: var(--color-zinc-900) !important;
 }
+.maplibregl-popup-anchor-top .maplibregl-popup-tip,
 .maplibregl-popup-anchor-top-left .maplibregl-popup-tip,
 .maplibregl-popup-anchor-top-right .maplibregl-popup-tip {
-  border-bottom-color: #18181b !important;
+  border-bottom-color: var(--color-zinc-900) !important;
+}
+.maplibregl-popup-anchor-left .maplibregl-popup-tip {
+  border-right-color: var(--color-zinc-900) !important;
+}
+.maplibregl-popup-anchor-right .maplibregl-popup-tip {
+  border-left-color: var(--color-zinc-900) !important;
 }
 
 /* Trash map page: full-bleed map with a floating header pill (desktop only). */
@@ -691,7 +737,7 @@ html, body {
   }
 }
 body[data-map-full] .maplibregl-ctrl-top-right {
-  top: 6rem;
+  top: 9.5rem;
   z-index: 31; /* above the chips overlay (z-10/z-30) so the hotspot chips can't cover the zoom buttons */
 }
 @media (min-width: 640px) {
@@ -754,3 +800,57 @@ body[data-map-full] .maplibregl-ctrl-top-right {
   opacity: 0;
   animation: nav-spinner-in 150ms ease-out 150ms forwards;
 }
+
+/* Map controls follow the user theme: flat zinc surface, neutral border, square-ish
+   corners. No overflow:hidden on the group, the city control pops a menu outside it. */
+body[data-map-full] .maplibregl-ctrl-top-right .maplibregl-ctrl-group {
+  --ctrl-invert: 1;
+  background: var(--color-zinc-900);
+  border: 1px solid var(--color-zinc-800);
+  border-radius: 8px;
+  box-shadow: var(--elev-3);
+}
+:root[data-theme="light"] body[data-map-full] .maplibregl-ctrl-top-right .maplibregl-ctrl-group { --ctrl-invert: 0; }
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) body[data-map-full] .maplibregl-ctrl-top-right .maplibregl-ctrl-group { --ctrl-invert: 0; }
+}
+body[data-map-full] .maplibregl-ctrl-top-right .maplibregl-ctrl-group > button {
+  background-color: transparent;
+}
+body[data-map-full] .maplibregl-ctrl-top-right .maplibregl-ctrl-group > button:first-child { border-radius: 7px 7px 0 0; }
+body[data-map-full] .maplibregl-ctrl-top-right .maplibregl-ctrl-group > button:last-child { border-radius: 0 0 7px 7px; }
+body[data-map-full] .maplibregl-ctrl-top-right .maplibregl-ctrl-group > button:only-child { border-radius: 7px; }
+body[data-map-full] .maplibregl-ctrl-top-right .maplibregl-ctrl-group > button + button {
+  border-top: 1px solid var(--color-zinc-800);
+}
+body[data-map-full] .maplibregl-ctrl-top-right .maplibregl-ctrl-group > button:hover {
+  background-color: var(--color-zinc-800);
+}
+body[data-map-full] .maplibregl-ctrl-top-right .maplibregl-ctrl-group .maplibregl-ctrl-icon {
+  filter: invert(var(--ctrl-invert)) hue-rotate(calc(var(--ctrl-invert) * 180deg)) brightness(1.2);
+}
+body[data-map-full] .maplibregl-ctrl-top-right .maplibregl-ctrl-group button[title="Zoom to data extent"] {
+  color: var(--color-emerald-500) !important;
+}
+/* City picker popout buttons carry inline white backgrounds. */
+body[data-map-full] .maplibregl-ctrl-top-right .maplibregl-ctrl-group > div > button {
+  background: var(--color-zinc-900) !important;
+  border: 1px solid var(--color-zinc-800) !important;
+  border-radius: 8px !important;
+}
+body[data-map-full] .maplibregl-ctrl-top-right .maplibregl-ctrl-group > div > button span:last-child {
+  color: var(--color-zinc-300) !important;
+}
+
+/* Trash map page on mobile: the map runs full height and the floating bottom nav sits over it.
+   Overlays inside the map offset themselves by --bottom-nav-h. */
+@media (max-width: 639px) {
+  body[data-map-full] #app-scroll-container {
+    padding-bottom: 0;
+  }
+  body[data-map-full] .maplibregl-ctrl-bottom-right,
+  body[data-map-full] .maplibregl-ctrl-bottom-left {
+    margin-bottom: var(--bottom-nav-h, 0px);
+  }
+}
+

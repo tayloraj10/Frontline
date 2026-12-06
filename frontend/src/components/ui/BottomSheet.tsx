@@ -12,6 +12,8 @@ interface BottomSheetProps {
   peekHeight?: number;
   /** CSS height of the sheet in its "expanded" state. Default "75dvh". */
   expandedHeight?: string;
+  /** When true, the sheet opens straight to its expanded state instead of peeking. */
+  openExpanded?: boolean;
   /** Rendered above the drag handle divider, e.g. a title. Optional. */
   header?: React.ReactNode;
   children: React.ReactNode;
@@ -28,6 +30,7 @@ export default function BottomSheet({
   onClose,
   peekHeight = 160,
   expandedHeight = "75dvh",
+  openExpanded = false,
   header,
   children,
   className = "",
@@ -43,7 +46,7 @@ export default function BottomSheet({
   // rather than inside an effect.
   if (open !== prevOpen) {
     setPrevOpen(open);
-    if (!open) setExpanded(false);
+    setExpanded(open ? openExpanded : false);
   }
 
   // Tracks the sheet's peek->expanded drag distance so `dragConstraints` never

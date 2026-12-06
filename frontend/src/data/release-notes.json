@@ -13,9 +13,12 @@
         "Each task has a \"Go\" button that takes you there, and \"How it works\" opens the matching walkthrough step.",
         "Profiles can now include your area, why you are here and the causes you care about. These show on your public profile only.",
         "Edit profile shows how complete your profile is, warns you before leaving with unsaved changes, and has a Save and Cancel bar.",
-        "Easier to close expanded maps."
+        "Easier to close expanded maps.",
+        "A cleaner Trash War map: action buttons now match the pin colors, and on mobile the bottom bar floats over a full-height map.",
+        "Stats panels show an estimated average weight per bag, and people and groups appear with their photos and link to their profiles.",
+        "Area stats titles are color coded by area type."
       ],
-      "title": "Getting started checklist and richer profiles"
+      "title": "Getting started checklist, richer profiles and a refreshed map"
     },
     {
       "version": "5.0.6",

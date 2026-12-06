@@ -320,24 +320,6 @@ export default async function UserProfilePage({ params }: Props) {
             {isPlus && <PlusBadge />}
             {profile.bio && <p className="mt-1.5 max-w-prose text-sm text-zinc-400 leading-relaxed">{profile.bio}</p>}
             {profile.home_area && <p className="mt-1.5 text-sm text-zinc-500">📍 {profile.home_area}</p>}
-            {profile.usage_reasons?.length > 0 && (
-              <ul className="mt-2 flex flex-wrap gap-1.5">
-                {profile.usage_reasons.map((k) => (
-                  <li key={k} className="rounded-full bg-zinc-800 px-2.5 py-1 text-xs font-semibold text-zinc-300">
-                    {USAGE_REASONS.find((r) => r.key === k)?.label ?? k}
-                  </li>
-                ))}
-              </ul>
-            )}
-            {profile.interests?.length > 0 && (
-              <ul className="mt-2 flex flex-wrap gap-1.5">
-                {profile.interests.map((k) => (
-                  <li key={k} className="rounded-full bg-emerald-400/10 px-2.5 py-1 text-xs font-semibold text-emerald-300 ring-1 ring-inset ring-emerald-400/30">
-                    {INTERESTS.find((r) => r.key === k)?.label ?? k}
-                  </li>
-                ))}
-              </ul>
-            )}
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-2 self-start sm:self-auto">
@@ -440,6 +422,39 @@ export default async function UserProfilePage({ params }: Props) {
                 </div>
               </div>
             </GuideTarget>
+          )}
+
+          {(profile.usage_reasons?.length > 0 || profile.interests?.length > 0) && (
+            <section className="rounded-[20px] bg-zinc-900 p-5 space-y-4">
+              {profile.usage_reasons?.length > 0 && (
+                <div>
+                  <p className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-widest text-sky-400">
+                    <span aria-hidden="true" className="h-2 w-2 rounded-full bg-sky-400" />Why I&apos;m here
+                  </p>
+                  <ul className="mt-2 flex flex-wrap gap-1.5">
+                    {profile.usage_reasons.map((k) => (
+                      <li key={k} className="rounded-full bg-zinc-800 px-2.5 py-1 text-xs font-semibold text-zinc-300">
+                        {USAGE_REASONS.find((r) => r.key === k)?.label ?? k}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {profile.interests?.length > 0 && (
+                <div>
+                  <p className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-widest text-emerald-400">
+                    <span aria-hidden="true" className="h-2 w-2 rounded-full bg-emerald-400" />Interests
+                  </p>
+                  <ul className="mt-2 flex flex-wrap gap-1.5">
+                    {profile.interests.map((k) => (
+                      <li key={k} className="rounded-full bg-emerald-400/10 px-2.5 py-1 text-xs font-semibold text-emerald-300 border border-emerald-400/30">
+                        {INTERESTS.find((r) => r.key === k)?.label ?? k}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </section>
           )}
 
           {/* Recent Activity */}
