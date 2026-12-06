@@ -178,7 +178,7 @@ export function CampaignStatBar({
         type="button"
         onClick={onChipClick}
         aria-label="Open stats"
-        className="group inline-flex shrink-0 items-stretch h-12 sm:h-14 pl-1 pr-2 rounded-2xl bg-zinc-900/95 backdrop-blur-md shadow-elevation-3 border border-zinc-800 hover:border-zinc-600 text-zinc-100 tabular-nums transition-[border-color,transform] duration-150 active:scale-[0.97] touch-manipulation"
+        className="group inline-flex shrink-0 items-stretch h-12 sm:h-14 pl-1 pr-2 rounded-2xl bg-zinc-950/95 backdrop-blur-md shadow-elevation-3 border border-zinc-800 hover:border-zinc-600 text-zinc-100 tabular-nums transition-[border-color,transform] duration-150 active:scale-[0.97] touch-manipulation"
       >
         {stats.map(([value, label], i) => (
           <span key={label} className={`flex flex-col items-center justify-center px-2 sm:px-4 leading-none ${i > 0 ? "border-l border-zinc-800" : ""}`}>

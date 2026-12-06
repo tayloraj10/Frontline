@@ -458,6 +458,14 @@ html, body {
   color: var(--foreground);
 }
 
+/* Stop scroll chaining from any internal scroller (panels, sheets, lists, and
+   #app-scroll-container itself). Without this, swiping down at the top of a
+   scrolled panel hands the gesture to the browser, which treats it as
+   pull-to-refresh and reloads the page. */
+html, body, .overflow-y-auto, .overflow-auto, .overflow-y-scroll {
+  overscroll-behavior-y: contain;
+}
+
 /* Shared modal height cap (ModalShell, ContributionPanel.tsx): keeps every
    modal fit-to-screen and scrollable internally instead of overflowing the
    page or pushing its own buttons off-screen. Plain `vh` is sized against the
@@ -853,4 +861,3 @@ body[data-map-full] .maplibregl-ctrl-top-right .maplibregl-ctrl-group > div > bu
     margin-bottom: var(--bottom-nav-h, 0px);
   }
 }
-

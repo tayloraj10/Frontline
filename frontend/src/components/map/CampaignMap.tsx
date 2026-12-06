@@ -6142,7 +6142,7 @@ export default function CampaignMap({
             {(
               <form
                 onSubmit={handleGeoSearch}
-                className={`flex w-full items-center h-11 pl-4 pr-1 rounded-full bg-zinc-900/90 backdrop-blur-md shadow-elevation-3 ${geoSearchError ? "ring-1 ring-red-500/70" : ""}`}
+                className={`flex w-full items-center h-11 pl-4 pr-1 rounded-full bg-zinc-950/90 backdrop-blur-md shadow-elevation-3 ${geoSearchError ? "ring-1 ring-red-500/70" : ""}`}
               >
                 <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true" className="shrink-0 text-zinc-500">
                   <circle cx="7" cy="7" r="4.75" stroke="currentColor" strokeWidth="1.6" />
@@ -6190,7 +6190,7 @@ export default function CampaignMap({
               </form>
             )}
             {suggestOpen && suggestions.length > 0 && (
-              <ul className="absolute left-[3.25rem] right-0 top-12 overflow-hidden rounded-2xl bg-zinc-900/95 backdrop-blur-md shadow-elevation-4 ring-1 ring-inset ring-white/5 py-1">
+              <ul className="absolute left-[3.25rem] right-0 top-12 overflow-hidden rounded-2xl bg-zinc-950/95 backdrop-blur-md shadow-elevation-4 ring-1 ring-inset ring-white/5 py-1">
                 {suggestions.map((f) => (
                   <li key={f.id}>
                     <button
@@ -6211,7 +6211,7 @@ export default function CampaignMap({
               </ul>
             )}
           </div>
-          {geoSearchError && <p className="sm:basis-full text-xs text-red-300 px-3 py-1 rounded-full bg-zinc-900/90 backdrop-blur-md">{geoSearchError}</p>}
+          {geoSearchError && <p className="sm:basis-full text-xs text-red-300 px-3 py-1 rounded-full bg-zinc-950/90 backdrop-blur-md">{geoSearchError}</p>}
           {(statsChip || activeEvents.length > 0) && (
             <div className="flex w-full max-w-full flex-nowrap items-center gap-2 sm:w-auto">
               {statsChip}
@@ -6219,7 +6219,7 @@ export default function CampaignMap({
                 <button
                   onClick={() => setEventsExpanded((e) => !e)}
                   aria-expanded={eventsExpanded}
-                  className={`inline-flex shrink-0 items-center gap-2 h-12 sm:h-14 pl-3 pr-1.5 sm:pr-2 rounded-2xl ${eventsExpanded ? "bg-zinc-800" : "bg-zinc-900/90 hover:bg-zinc-800"} border border-zinc-700 backdrop-blur-md shadow-elevation-3 text-zinc-100 transition-[background-color,transform] duration-150 active:scale-[0.97] touch-manipulation`}
+                  className={`inline-flex shrink-0 items-center gap-2 h-12 sm:h-14 pl-3 pr-1.5 sm:pr-2 rounded-2xl ${eventsExpanded ? "bg-zinc-800" : "bg-zinc-950/90 hover:bg-zinc-800"} border border-zinc-700 backdrop-blur-md shadow-elevation-3 text-zinc-100 transition-[background-color,transform] duration-150 active:scale-[0.97] touch-manipulation`}
                 >
                   <span className="relative flex h-2.5 w-2.5 shrink-0" aria-hidden="true"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-orange-400/60 motion-reduce:hidden" /><span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-orange-500" /></span>
                   <span className="flex flex-col items-start leading-none">
@@ -6271,7 +6271,7 @@ export default function CampaignMap({
       )}
 
       {tilesLoading && (
-        <div className="absolute top-[calc(var(--map-top,0px)+4rem)] sm:top-[calc(var(--map-top,0px)+0.75rem)] left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 h-8 px-3 bg-zinc-900/90 border border-white/15 rounded-full shadow-elevation-2 backdrop-blur-md">
+        <div className="absolute top-[calc(var(--map-top,0px)+4rem)] sm:top-[calc(var(--map-top,0px)+0.75rem)] left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 h-8 px-3 bg-zinc-950/90 border border-white/15 rounded-full shadow-elevation-2 backdrop-blur-md">
           <div className="w-3 h-3 rounded-full border-2 border-zinc-600 border-t-zinc-300 animate-spin" />
           <span className="text-zinc-300 text-xs font-medium">Loading map…</span>
         </div>
@@ -6286,7 +6286,7 @@ export default function CampaignMap({
         <div className={`absolute bottom-[calc(var(--bottom-nav-h,0px)+3.5rem)] sm:bottom-12 flex flex-col items-end gap-2 text-xs w-[min(88vw,18rem)] ${legendOpen ? "right-14 z-40" : "right-4 z-10"}`}>
           <button
             onClick={() => setLegendOpen((v) => !v)}
-            className="relative flex items-center gap-2 h-11 pl-3.5 pr-4 bg-zinc-900/90 rounded-full backdrop-blur-md shadow-elevation-3 text-sm font-semibold text-zinc-100 transition-[background-color,transform] duration-150 hover:bg-zinc-800/90 active:scale-[0.96] touch-manipulation"
+            className="relative flex items-center gap-2 h-11 pl-3.5 pr-4 bg-zinc-950/90 rounded-full backdrop-blur-md shadow-elevation-3 text-sm font-semibold text-zinc-100 transition-[background-color,transform] duration-150 hover:bg-zinc-800/90 active:scale-[0.96] touch-manipulation"
           >
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="m12 3 9 5-9 5-9-5 9-5Z" />

@@ -31,6 +31,17 @@ export default function PullToRefresh() {
         startYRef.current = null;
         return;
       }
+      // Same for nested scrollers (checklist, stats, layers, sheets): a downward
+      // drag inside a scrollable panel is that panel's own scroll, not a refresh.
+      let el = e.target as HTMLElement | null;
+      while (el && el !== container) {
+        const oy = getComputedStyle(el).overflowY;
+        if ((oy === "auto" || oy === "scroll") && el.scrollHeight > el.clientHeight) {
+          startYRef.current = null;
+          return;
+        }
+        el = el.parentElement;
+      }
       startYRef.current = e.touches[0].clientY;
     };
 
