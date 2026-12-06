@@ -27,19 +27,65 @@ jobs:
   migrate:
     runs-on: ubuntu-latest
     environment: production
+    permissions:
+      contents: read
+      pull-requests: write
     steps:
       - uses: actions/checkout@v4
       - name: Run
+        id: run
         env:
           DATABASE_URL: ${{ secrets.SUPABASE_DB_URL }}
           ACTION: ${{ inputs.action || 'run' }}
           BASELINE: ${{ inputs.baseline_through }}
         run: |
-          if [ "$ACTION" = "baseline" ]; then
-            bash .github/scripts/apply-migrations.sh baseline "$BASELINE"
-          else
-            bash .github/scripts/apply-migrations.sh plan
-            if [ "$ACTION" = "run" ]; then
-              bash .github/scripts/apply-migrations.sh run
+          set -o pipefail
+          {
+            if [ "$ACTION" = "baseline" ]; then
+              bash .github/scripts/apply-migrations.sh baseline "$BASELINE"
+            else
+              bash .github/scripts/apply-migrations.sh plan
+              if [ "$ACTION" = "run" ]; then
+                bash .github/scripts/apply-migrations.sh run
+              fi
             fi
+          } 2>&1 | tee "$RUNNER_TEMP/migrate.log"
+
+      # Only the script's own progress lines go into the summary and PR comment (never raw
+      # psql errors, which can name the database host). Failures point to the run log.
+      - name: Summary
+        if: always()
+        env:
+          OUTCOME: ${{ steps.run.outcome }}
+          ACTION: ${{ inputs.action || 'run' }}
+        run: |
+          LOG="$RUNNER_TEMP/migrate.log"
+          SAFE=$(grep -E '^(Pending migrations|  [0-9]{3}_|Applying |Verified|NOT RECORDED|held: |Baseline recorded)' "$LOG" 2>/dev/null || true)
+          {
+            if [ "$OUTCOME" = "success" ]; then echo "### Prod migrations: $ACTION succeeded"; else echo "### Prod migrations: $ACTION FAILED"; fi
+            echo
+            if [ -n "$SAFE" ]; then echo '```'; echo "$SAFE"; echo '```'; fi
+            if [ "$OUTCOME" != "success" ]; then echo "See the Run step log for the error."; fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "$SAFE" > "$RUNNER_TEMP/safe.txt"
+
+      - name: Comment on the merged PR
+        if: always() && github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OUTCOME: ${{ steps.run.outcome }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          PR=$(gh api "repos/${{ github.repository }}/commits/${{ github.sha }}/pulls" --jq '.[0].number // empty')
+          if [ -z "$PR" ]; then echo "No PR found for this commit, skipping comment."; exit 0; fi
+          APPLIED=$(grep '^Applying ' "$RUNNER_TEMP/safe.txt" | sed 's/^Applying /- /' || true)
+          if [ "$OUTCOME" = "success" ]; then
+            if [ -n "$APPLIED" ]; then
+              BODY=$(printf 'Prod migrations applied:\n%s\n\nVerified. [Run log](%s)' "$APPLIED" "$RUN_URL")
+            else
+              BODY=$(printf 'Prod migrations ran with nothing pending. [Run log](%s)' "$RUN_URL")
+            fi
+          else
+            BODY=$(printf 'Prod migration FAILED. Nothing after the failing file was applied. [Run log](%s)' "$RUN_URL")
           fi
+          gh pr comment "$PR" --repo "${{ github.repository }}" --body "$BODY"

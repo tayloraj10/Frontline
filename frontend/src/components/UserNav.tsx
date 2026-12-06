@@ -11,6 +11,8 @@ import { formatPoints } from "@/lib/formatPoints";
 import { isNativePlatform } from "@/lib/capacitor";
 import ThemeToggle from "@/components/ThemeToggle";
 import { useClickOutside } from "@/hooks/useClickOutside";
+import WhatsNewModal from "@/components/WhatsNewModal";
+import { LAST_SEEN_KEY, formatReleaseDate, latestRelease } from "@/lib/releaseNotes";
 import { version as appVersion } from "../../package.json";
 import type { User } from "@supabase/supabase-js";
 
@@ -47,6 +49,20 @@ export default function UserNav({
   const displaySpendablePoints = live?.spendablePoints ?? spendablePoints;
 
   useClickOutside(ref, () => setOpen(false), open);
+
+  // Unread dot: true until the user has visited /whats-new since the latest release.
+  // Brand-new users (nothing stored) see no dot, so it only flags real updates.
+  const [hasUnreadNotes, setHasUnreadNotes] = useState(false);
+  const [notesOpen, setNotesOpen] = useState(false);
+  useEffect(() => {
+    const seen = localStorage.getItem(LAST_SEEN_KEY);
+    if (seen === null) {
+      if (latestRelease) localStorage.setItem(LAST_SEEN_KEY, latestRelease.version);
+      return;
+    }
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- localStorage is only readable after mount
+    setHasUnreadNotes(!!latestRelease && seen !== latestRelease.version);
+  }, [pathname]);
 
   const handleSignOut = async () => {
     setOpen(false);
@@ -204,9 +220,27 @@ export default function UserNav({
               Sign out
             </button>
             <div className="px-4 pt-1 pb-2 text-[10px] text-zinc-600">v{appVersion}</div>
+            <div className="border-t border-zinc-800 my-1" />
+            <button
+              onClick={() => {
+                setOpen(false);
+                setNotesOpen(true);
+                setHasUnreadNotes(false);
+                if (latestRelease) localStorage.setItem(LAST_SEEN_KEY, latestRelease.version);
+              }}
+              className="w-full flex items-center justify-between min-h-11 px-4 py-2 text-left text-zinc-300 hover:bg-zinc-800 active:bg-zinc-800 hover:text-zinc-100 transition-colors"
+            >
+              <span className="flex items-center gap-2">
+                What&apos;s new
+                {hasUnreadNotes && (
+                  <span className="w-2 h-2 rounded-full bg-emerald-400" aria-label="New updates" />
+                )}
+              </span>
+            </button>
           </motion.div>
         )}
       </AnimatePresence>
+      <WhatsNewModal open={notesOpen} onClose={() => setNotesOpen(false)} />
     </div>
   );
 }

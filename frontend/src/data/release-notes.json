@@ -1,5 +1,7 @@
 {
-  "unreleased": [],
+  "unreleased": [
+    "New \"What's new\" in your profile menu shows what changed in each release, with a dot when there is something you have not seen."
+  ],
   "releases": [
     {
       "version": "5.0.7",

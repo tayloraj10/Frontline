@@ -38,6 +38,7 @@ export async function updateSession(request: NextRequest) {
     request.nextUrl.pathname.startsWith("/campaigns") ||
     request.nextUrl.pathname.startsWith("/legal") ||
     request.nextUrl.pathname.startsWith("/how-points-work") ||
+    request.nextUrl.pathname.startsWith("/whats-new") ||
     request.nextUrl.pathname.startsWith("/users") ||
     request.nextUrl.pathname.startsWith("/leaderboard") ||
     request.nextUrl.pathname.startsWith("/groups") ||
