@@ -8,7 +8,7 @@ import CampaignInstructionsModal from "@/components/CampaignInstructionsModal";
 
 const TOP = "top-3 sm:top-[calc(var(--map-top,0px)+0.75rem)]";
 const ROUND =
-  "grid place-items-center w-11 h-11 rounded-full bg-zinc-900/90 backdrop-blur-md shadow-elevation-3 text-zinc-300 hover:text-zinc-100 active:scale-[0.94] transition-[color,transform] duration-150 touch-manipulation";
+  "grid place-items-center w-11 h-11 rounded-full bg-zinc-950/90 backdrop-blur-md shadow-elevation-3 text-zinc-300 hover:text-zinc-100 active:scale-[0.94] transition-[color,transform] duration-150 touch-manipulation";
 
 export function MapBackButton({ href = "/campaigns", hidden }: { href?: string; hidden?: boolean }) {
   if (hidden) return null;
