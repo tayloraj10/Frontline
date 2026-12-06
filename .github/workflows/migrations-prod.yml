@@ -36,10 +36,10 @@ jobs:
           BASELINE: ${{ inputs.baseline_through }}
         run: |
           if [ "$ACTION" = "baseline" ]; then
-            .github/scripts/apply-migrations.sh baseline "$BASELINE"
+            bash .github/scripts/apply-migrations.sh baseline "$BASELINE"
           else
-            .github/scripts/apply-migrations.sh plan
+            bash .github/scripts/apply-migrations.sh plan
             if [ "$ACTION" = "run" ]; then
-              .github/scripts/apply-migrations.sh run
+              bash .github/scripts/apply-migrations.sh run
             fi
           fi

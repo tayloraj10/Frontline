@@ -48,7 +48,7 @@ After that, new migrations apply on their own after merge, with your approval cl
 Added 2026-12-06. Tick each off after it has run for real once.
 
 - [ ] Migration PR: the Migration files check on a PR that adds a migration, and on one that edits an old one (label `edits-existing-migration`)
-- [ ] Prod migrations: `baseline` by hand, then `plan`, then the first automatic run after merge (approval click, per-file "Applying" lines, final "Verified" line, failure stops the run)
+- [ ] Prod migrations: first baseline attempt (2026-12-06) failed with "Permission denied" because the script was not executable; workflow now calls it with `bash`. Re-run once that is on master. Then `baseline` by hand, then `plan`, then the first automatic run after merge (approval click, per-file "Applying" lines, final "Verified" line, failure stops the run)
 - [ ] Release notes: the "needs a new bullet" rule on a normal frontend PR, and the `no-user-facing-change` label bypass
 - [ ] Release reminder notice showing the unreleased count
 - [ ] `/release` stamping on a PR branch, then the check passing on that PR
