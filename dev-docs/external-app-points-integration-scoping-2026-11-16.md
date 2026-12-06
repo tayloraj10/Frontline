@@ -2,6 +2,19 @@
 
 **Status: scoping only, nothing built.** Builds on `shared-points-api-scoping-2026-08-13.md`, which scoped a fully standalone ledger service. This doc starts from what Frontline's schema actually looks like today and asks: what is the smallest thing that lets other apps hook in, and what has to change in our tables first?
 
+## TL;DR
+
+Build it inside Frontline (existing FastAPI backend and Supabase Postgres) in phases, and extract to a standalone service only if a second consumer appears.
+
+1. Ledger foundation: `point_accounts` + `points_ledger`, backfill opening balances, triggers dual-write, nightly drift check. Internal only and the riskiest step, so it ships alone with a rollback plan.
+2. Inbound credit API: `partner_apps`, hashed scoped API keys, idempotent `POST /v1/credits`, caps, pending-then-settled window, per-partner exchange rate, kill switch, clawback, admin UI, sandbox mode, one pilot partner onboarded by hand. Partner-earned points are spendable only (not leaderboard).
+3. Webhooks and hardening: signed webhooks with retries, per-partner reporting, abuse monitoring, ledger export.
+4. Link flow and outbound spend (only if wanted): OAuth-style consent, link external account to profile, `/v1/redemptions`, settlement design.
+
+Before launch: ToS says points are non-purchasable, non-refundable, non-cashable; partner agreement; legal check on cross-app redemption.
+
+Infrastructure: almost nothing new. New tables, a `/v1` router, an API-key auth dependency, a ledger service, rate limiting, a DB-polled webhook worker, and a scheduled reconciliation job. See section 8.
+
 ## 1. What we have today (the constraint)
 
 - Points live as two columns on `profiles`: `points` (lifetime, drives leaderboard) and `spendable_points` (redeemable). Migrations 024, 032.
@@ -132,10 +145,14 @@ All endpoints run as the backend service role, with an explicit `app_id` filter 
 - Ledger service (single write path, transactional, row lock on the account, idempotency).
 - Rate limiting (per key and per IP); check what already exists per `backend-security-plan-2026-10-30.md` before adding.
 - Webhook dispatcher with retry queue (can start as a DB-polled worker, no new infra).
-- Reconciliation job and alerts.
+- Reconciliation job and alerts. Run as a scheduled job (cron) or a Supabase `pg_cron` task; no new service needed.
 - Mark old direct profile-points writes as deprecated so everything funnels through the ledger service.
 
 **Admin UI (AdminPanel):** create/suspend partner apps, issue/rotate keys, set rate and caps, view per-partner credit totals, claw back, view webhook failures. Fits the existing admin-roles work.
+
+**Frontend (phase 4 only):** a consent page in the existing Next.js app for the OAuth-style link flow (logged-in user approves linking an external account). Nothing needed in phases 1-3.
+
+**Hosting/deploy:** no new hosting for phases 1-3, everything rides the existing FastAPI deploy and Supabase project. Migrations are applied to prod by the user. A standalone service (own Postgres, own deploy; Fly.io or Railway plus Neon per the Aug 13 doc) is only needed if extracted in phase 5.
 
 **Developer-facing:**
 - OpenAPI spec (FastAPI already generates one; publish a curated `/v1` subset).

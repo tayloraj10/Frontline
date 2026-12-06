@@ -148,6 +148,8 @@ The Earn, Hire and Impact pattern (`require_user` / `require_admin` / `require_s
 
 ### Progress
 
+Audited 2026-12-01 against the code. Already done outside this list: `marketplace`, `payments`, `sponsorships`, `sponsorship_pools` (add `/api/sponsorship-pools` to `AUDITED_PREFIXES` if it is not covered). Partial: `device_tokens` (item 5, hand-rolled check, works but not the shared dependency), `campaign_dashboard` and `events` admin routes (trust client `viewer_user_id`, spoofable), `admin_prod` (shared secret header only, not in this plan, keep as defense in depth behind the Next proxy). Nothing in items 0 to 15 is finished yet.
+
 - [ ] 0 profiles RLS  - [ ] 1 admin_roles  - [ ] 2 crons  - [ ] 3 account  - [ ] 4 upload  - [ ] 5 device_tokens  - [ ] 6 admin
 - [ ] 7 partners  - [ ] 8 contributions  - [ ] 9 cleanup_events  - [ ] 10 team_events  - [ ] 11 groups  - [ ] 12 users
 - [ ] 13 problem_reports  - [ ] 14 content_flags  - [ ] 15 events rest  - [ ] P3 allowlist and final test

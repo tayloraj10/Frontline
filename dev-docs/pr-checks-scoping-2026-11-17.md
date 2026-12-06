@@ -35,7 +35,9 @@ Highest value. A build catches most breakage before it reaches prod.
 Runs on every PR touching `backend/**`:
 - Install `requirements.txt`
 - `pytest backend/tests`
-- Optional: `ruff check`
+- Optional: `ruff check` and `ruff format --check` (fast, and the backend has no linter today)
+- Optional, non-blocking at first: `mypy` or `pyright`, only if the code is reasonably typed
+- Docker build of `backend/Dockerfile`, to confirm the image that ships still builds
 
 ### 3. Line-ending guard
 - Add `.gitattributes` with `* text=auto eol=lf` so git stores LF regardless of machine settings.
@@ -50,13 +52,22 @@ Runs on every PR touching `backend/**`:
 ### 5. Dependabot
 - `.github/dependabot.yml` for npm, pip and github-actions, weekly.
 
-### 6. Branch protection (GitHub setting, not a file)
-- Require checks 1 to 3 to pass before merging to master.
+### 6. Secret scanning and dependency audits
+- Secret scanning: gitleaks in CI, or GitHub's built-in push protection. Matters because the app now has Stripe live keys.
+- `npm audit --audit-level=high` for the frontend and `pip-audit -r requirements.txt` for the backend. Start non-blocking, since audits are noisy.
+
+### 7. Branch protection (GitHub setting, not a file)
+- Require checks 1 to 3 to pass before merging to master. Without this, none of the checks block anything.
+- Require a PR to merge (no direct pushes to master).
 - Keep the existing rule: every PR merge still needs explicit go-ahead.
+
+### 8. Optional, lowest priority
+- CodeQL code scanning (free for public repos).
 
 ## Skipped for now
 
 - Pre-commit hooks. CI covers the same ground without per-machine setup.
+- Prettier `--check`. Low value until we commit to enforced formatting.
 
 ## Open questions and risks
 
@@ -71,4 +82,5 @@ Runs on every PR touching `backend/**`:
 2. Run lint, tsc, build and pytest locally and record the baseline.
 3. Add the frontend and backend workflows.
 4. Add the migration check and Dependabot.
-5. Turn on branch protection once checks are stable.
+5. Add secret scanning and the non-blocking dependency audits.
+6. Turn on branch protection once checks are stable.
