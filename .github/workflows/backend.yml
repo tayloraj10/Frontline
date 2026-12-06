@@ -24,3 +24,8 @@ jobs:
       - run: pip install -r requirements.txt pytest
       - name: Tests
         run: python -m pytest -q
+        # Placeholders so app settings load. Tests must not hit real services.
+        env:
+          DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
+          SUPABASE_URL: https://example.supabase.co
+          SUPABASE_SERVICE_ROLE_KEY: ci-placeholder
