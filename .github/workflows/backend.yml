@@ -23,9 +23,10 @@ jobs:
           cache-dependency-path: backend/requirements.txt
       - run: pip install -r requirements.txt pytest
       - name: Tests
-        run: python -m pytest -q
+        # Tests marked db need a real database, which CI doesn't have. They still run locally.
+        run: python -m pytest -q -m "not db"
         # Placeholders so app settings load. Tests must not hit real services.
         env:
-          DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
+          DATABASE_URL: postgresql+asyncpg://ci:ci@localhost:5432/ci
           SUPABASE_URL: https://example.supabase.co
           SUPABASE_SERVICE_ROLE_KEY: ci-placeholder

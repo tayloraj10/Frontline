@@ -86,6 +86,7 @@ def test_weekly_render_when_nothing_waiting():
     assert "Nothing waiting on an admin" in admin_digest.render_weekly_html(_digest(activity={"signups": 1}))
 
 
+@pytest.mark.db
 async def test_build_digest_runs_against_db():
     try:
         async with AsyncSessionLocal() as db:

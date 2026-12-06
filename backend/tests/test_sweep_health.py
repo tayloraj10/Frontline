@@ -30,6 +30,7 @@ async def _set(db, age_min, alerted):
     await db.commit()
 
 
+@pytest.mark.db
 async def test_alerts_once_when_stale_then_clears_on_run(alerts):
     async with AsyncSessionLocal() as db:
         await _set(db, 5, False)

@@ -9,6 +9,7 @@ from app.services import connect
 pytestmark = pytest.mark.anyio
 
 
+@pytest.mark.db
 async def test_group_without_account_is_blocked_only_when_stripe_is_on(monkeypatch):
     try:
         async with AsyncSessionLocal() as db:
