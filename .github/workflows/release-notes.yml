@@ -27,7 +27,7 @@ jobs:
             echo "frontend=true" >> "$GITHUB_OUTPUT"
           fi
       - name: Require a notes bullet unless labeled
-        if: ${{ steps.changed.outputs.frontend == 'true' && !contains(github.event.pull_request.labels.*.name, 'no-user-facing-change') }}
+        if: ${{ steps.changed.outputs.frontend == 'true' && !contains(github.event.pull_request.labels.*.name, 'no-release-notes') }}
         run: |
           git show origin/${{ github.base_ref }}:frontend/src/data/release-notes.json > "$RUNNER_TEMP/base.json" || echo '{}' > "$RUNNER_TEMP/base.json"
           node frontend/scripts/check-release-notes.mjs --base "$RUNNER_TEMP/base.json"

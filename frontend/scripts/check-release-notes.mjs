@@ -63,7 +63,7 @@ if (baseIdx !== -1) {
   if (added.length === 0 && !stamped) {
     errors.push(
       "This PR changes frontend code but adds no bullet to \"unreleased\" in src/data/release-notes.json. " +
-        "Add a short user-facing line, or add the no-user-facing-change label to the PR.",
+        "Add a short user-facing line, or add the no-release-notes label to the PR.",
     );
   }
 }

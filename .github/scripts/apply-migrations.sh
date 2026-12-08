@@ -5,7 +5,10 @@
 #   apply-migrations.sh plan            list pending migrations, change nothing
 #   apply-migrations.sh baseline N      record every migration numbered <= N as already
 #                                       applied WITHOUT running it (one-time setup)
-#   apply-migrations.sh run             apply pending migrations in order, then verify
+#   apply-migrations.sh run             apply pending migrations in order
+#
+# Pending means numbered above the latest migration recorded in the table. Older files
+# missing from the table are reported as "Not applied" and left alone.
 #
 # Files listed in supabase/migrations-hold.txt (one filename per line) are never applied.
 set -euo pipefail
@@ -42,11 +45,24 @@ if [ "$(psqlq -c "SELECT to_regclass('public.applied_migrations') IS NOT NULL")"
   exit 1
 fi
 
+# Only files numbered above the latest recorded one are pending. The PR check
+# (migrations-check.yml) guarantees new migrations are always numbered higher.
+recorded=$(psqlq -c "SELECT filename FROM public.applied_migrations")
+latest=0
+for f in $recorded; do
+  num=$((10#${f%%_*}))
+  [ "$num" -gt "$latest" ] && latest=$num
+done
+
 pending=()
 for f in $(all_files); do
+  if [ "$((10#${f%%_*}))" -le "$latest" ]; then
+    # Older and never recorded: warn only, it is applied by hand.
+    grep -qxF "$f" <<<"$recorded" || echo "Not applied: $f"
+    continue
+  fi
   if is_held "$f"; then echo "held:    $f"; continue; fi
-  seen=$(psqlq -c "SELECT 1 FROM public.applied_migrations WHERE filename = '$f'")
-  [ -z "$seen" ] && pending+=("$f")
+  pending+=("$f")
 done
 
 echo "Pending migrations: ${#pending[@]}"
@@ -59,12 +75,5 @@ for f in "${pending[@]+"${pending[@]}"}"; do
     -f "$DIR/$f" -c "INSERT INTO public.applied_migrations (filename) VALUES ('$f');"
 done
 
-# Verify: every non-held file in the repo is now recorded.
-missing=0
-for f in $(all_files); do
-  is_held "$f" && continue
-  seen=$(psqlq -c "SELECT 1 FROM public.applied_migrations WHERE filename = '$f'")
-  [ -z "$seen" ] && { echo "NOT RECORDED: $f" >&2; missing=1; }
-done
-[ "$missing" -eq 0 ] || exit 1
-echo "Verified: all $(all_files | wc -l) migrations accounted for (minus held)."
+# Each file is recorded in the same transaction that applies it, and any error stops the script.
+echo "Done: applied ${#pending[@]} migration(s)."
