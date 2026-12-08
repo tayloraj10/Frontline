@@ -30,7 +30,7 @@ Being a site admin does **not** skip the gate. Anyone flagged as a rewards beta 
 The local `test` account is a site admin, so sign up a new local account. Use a private window.
 
 - [ ] 13. Before flagging it: `/earn` redirects or is hidden, and no agreement appears.
-- [ ] 14. Flag it from your admin window, then reload the tester window. Earn, Fund and Impact appear and ask for a signature.
+- [ ] 14. Leave the tester window open on the home page, flag the account from your admin window, then go to `/earn` in the tester window **without reloading** (this one skips step 3). It asks for a signature. Same for `/fund` and `/impact`.
 - [ ] 15. Sign, then try one money action (for example, start posting a job). No signature error.
 - [ ] 16. Check it on a phone-sized screen: text scrolls, the button is reachable, "Not now" is visible.
 

@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import BetaAgreementGate from "@/components/BetaAgreementGate";
 import MarketplaceNav from "@/components/marketplace/MarketplaceNav";
 import StripeTestBanner from "@/components/billing/StripeTestBanner";
 import MoneySupport from "@/components/ui/MoneySupport";
@@ -16,6 +17,7 @@ export default async function MarketplaceLayout({ children }: { children: ReactN
       <MarketplaceNav />
       {children}
       <MoneySupport />
+      <BetaAgreementGate />
     </PageShell>
   );
 }

@@ -6,7 +6,8 @@ type Status = { required: boolean; agreement: { version: number; title: string; 
 
 /**
  * Payments beta testers (profiles.rewards_beta) sign the beta agreement before using the money pages.
- * The backend blocks their money writes either way, so a failed status check here just renders nothing.
+ * Mounted in each money section's layout, not the root layout, so it is checked again on entering a section
+ * and access granted mid-session is caught without a reload. The backend blocks their money writes either way, so a failed status check here just renders nothing.
  */
 export default async function BetaAgreementGate() {
   const supabase = await createClient();
