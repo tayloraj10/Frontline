@@ -31,4 +31,14 @@ jobs:
             echo "$changed"
             fail=1
           fi
+          # 3. New migrations are numbered above everything on the base branch. The prod job only
+          #    applies files above the latest one it has run, so a lower number would be skipped.
+          latest=$(git ls-tree --name-only "origin/$BASE" supabase/migrations/ | sed 's|.*/||; s/_.*//' | sort | tail -1)
+          for f in $(git diff --name-only --diff-filter=A "origin/$BASE...HEAD" -- supabase/migrations); do
+            num=$(basename "$f" | sed 's/_.*//')
+            if [ "$((10#$num))" -le "$((10#$latest))" ]; then
+              echo "$f must be numbered higher than $latest"
+              fail=1
+            fi
+          done
           exit $fail

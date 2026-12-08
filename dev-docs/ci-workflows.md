@@ -7,7 +7,7 @@
 | Frontend (types, lint, build) | every PR | yes, once added to the ruleset |
 | Backend (pytest) | every PR | yes, once added to the ruleset |
 | Release notes | every PR | yes. Needs a new `unreleased` bullet when `frontend/src` changed |
-| Migration files | every PR | yes. Naming, unique numbers, no edits to existing migrations |
+| Migration files | every PR | yes. Naming, unique numbers, new ones numbered highest, no edits to existing migrations |
 | Prod migrations | after merge to master, when migrations changed. Also by hand | n/a. Waits for your approval in the `production` environment |
 | Dependabot | weekly | opens PRs |
 | Supabase keepalive | twice a week | no |
@@ -19,7 +19,7 @@ Frontend lint is informational (about 180 old errors); the type check and build 
 
 - `[skip ci]` in the commit message skips every workflow for that push. With required checks in the
   ruleset, skipped checks stay pending and block the merge, so add yourself to the ruleset bypass list.
-- Label `no-user-facing-change` skips only the release notes bullet requirement.
+- Label `no-release-notes` skips only the release notes bullet requirement.
 - Label `edits-existing-migration` allows a PR to edit or delete an existing migration file.
 - Do not use `[skip ci]` on a migration PR: the prod migrations job would not run. Start it by hand
   from Actions > Prod migrations > Run workflow (action `run`).
@@ -43,6 +43,13 @@ Frontend lint is informational (about 180 old errors); the type check and build 
 
 After that, new migrations apply on their own after merge, with your approval click.
 
+The job only applies files numbered above the latest one recorded. A held file that falls below
+that number will not apply on its own, so renumber it when you take it off the hold list.
+
+Any older file missing from the table is listed as `Not applied` on the run page and in the PR comment.
+After applying one by hand, record it:
+`INSERT INTO public.applied_migrations (filename) VALUES ('NNN_name.sql');`
+
 ## Not yet exercised (watch the first time each shows up)
 
 Added 2026-12-06. Tick each off after it has run for real once.
@@ -51,7 +58,7 @@ Added 2026-12-06. Tick each off after it has run for real once.
 - [ ] Release due comment (last step of release-notes.yml): on a PR that leaves 5+ unreleased bullets, or 1+ bullets and 14+ days since the last release, the PR gets one "Release due" comment (updated in place) telling you to run /release on the branch before merging. It should disappear once the branch stamps a release, and stay silent on Dependabot and fork PRs. Thresholds are MAX_BULLETS and MAX_DAYS in that step.
 - [ ] Prod migrations summary and PR comment: after the first merged migration PR, check the run page shows the summary box and the merged PR gets an "applied" comment (and that a failure posts the FAILED comment)
 - [ ] Prod migrations: first baseline attempt (2026-12-06) failed with "Permission denied" because the script was not executable; workflow now calls it with `bash`. Re-run once that is on master. Then `baseline` by hand, then `plan`, then the first automatic run after merge (approval click, per-file "Applying" lines, final "Verified" line, failure stops the run)
-- [ ] Release notes: the "needs a new bullet" rule on a normal frontend PR, and the `no-user-facing-change` label bypass
+- [ ] Release notes: the "needs a new bullet" rule on a normal frontend PR, and the `no-release-notes` label bypass
 - [ ] Release reminder notice showing the unreleased count
 - [ ] `/release` stamping on a PR branch, then the check passing on that PR
 - [ ] Dependabot: first batch of PRs

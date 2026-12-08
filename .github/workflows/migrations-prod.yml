@@ -41,14 +41,7 @@ jobs:
         run: |
           set -o pipefail
           {
-            if [ "$ACTION" = "baseline" ]; then
-              bash .github/scripts/apply-migrations.sh baseline "$BASELINE"
-            else
-              bash .github/scripts/apply-migrations.sh plan
-              if [ "$ACTION" = "run" ]; then
-                bash .github/scripts/apply-migrations.sh run
-              fi
-            fi
+            bash .github/scripts/apply-migrations.sh "$ACTION" "$BASELINE"
           } 2>&1 | tee "$RUNNER_TEMP/migrate.log"
 
       # Only the script's own progress lines go into the summary and PR comment (never raw
@@ -60,7 +53,7 @@ jobs:
           ACTION: ${{ inputs.action || 'run' }}
         run: |
           LOG="$RUNNER_TEMP/migrate.log"
-          SAFE=$(grep -E '^(Pending migrations|  [0-9]{3}_|Applying |Verified|NOT RECORDED|held: |Baseline recorded)' "$LOG" 2>/dev/null || true)
+          SAFE=$(grep -E '^(Pending migrations|  [0-9]{3}_|Applying |Done: |Not applied: |held: |Baseline recorded)' "$LOG" 2>/dev/null || true)
           {
             if [ "$OUTCOME" = "success" ]; then echo "### Prod migrations: $ACTION succeeded"; else echo "### Prod migrations: $ACTION FAILED"; fi
             echo
@@ -68,6 +61,8 @@ jobs:
             if [ "$OUTCOME" != "success" ]; then echo "See the Run step log for the error."; fi
           } >> "$GITHUB_STEP_SUMMARY"
           echo "$SAFE" > "$RUNNER_TEMP/safe.txt"
+          # Yellow warning banner on the run page for each skipped file.
+          echo "$SAFE" | grep '^Not applied: ' | sed 's/^/::warning::/' || true
 
       - name: Comment on the merged PR
         if: always() && github.event_name == 'push'
@@ -81,11 +76,15 @@ jobs:
           APPLIED=$(grep '^Applying ' "$RUNNER_TEMP/safe.txt" | sed 's/^Applying /- /' || true)
           if [ "$OUTCOME" = "success" ]; then
             if [ -n "$APPLIED" ]; then
-              BODY=$(printf 'Prod migrations applied:\n%s\n\nVerified. [Run log](%s)' "$APPLIED" "$RUN_URL")
+              BODY=$(printf 'Prod migrations applied:\n%s\n\n[Run log](%s)' "$APPLIED" "$RUN_URL")
             else
               BODY=$(printf 'Prod migrations ran with nothing pending. [Run log](%s)' "$RUN_URL")
             fi
           else
             BODY=$(printf 'Prod migration FAILED. Nothing after the failing file was applied. [Run log](%s)' "$RUN_URL")
+          fi
+          SKIPPED=$(grep '^Not applied: ' "$RUNNER_TEMP/safe.txt" | sed 's/^Not applied: /- /' || true)
+          if [ -n "$SKIPPED" ]; then
+            BODY=$(printf '%s\n\n**Warning: these older migrations are not recorded as applied and were skipped:**\n%s' "$BODY" "$SKIPPED")
           fi
           gh pr comment "$PR" --repo "${{ github.repository }}" --body "$BODY"
