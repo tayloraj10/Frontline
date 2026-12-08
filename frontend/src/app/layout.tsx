@@ -5,6 +5,7 @@ import { SpeedInsights } from "@vercel/speed-insights/next";
 import "./globals.css";
 import AppHeader from "@/components/AppHeader";
 import LegalGate from "@/components/LegalGate";
+import BetaAgreementGate from "@/components/BetaAgreementGate";
 import NativeAppBridge from "@/components/NativeAppBridge";
 import NavigationProgress from "@/components/nav/NavigationProgress";
 import PullToRefresh from "@/components/PullToRefresh";
@@ -90,6 +91,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <BackOriginTracker />
           <PlusFlairProvider>{children}</PlusFlairProvider>
         </div>
+        <BetaAgreementGate />
         <LegalGate />
         <SpeedInsights />
       </body>

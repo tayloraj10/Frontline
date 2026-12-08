@@ -1,8 +1,8 @@
 import sentry_sdk
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.routes import account, admin, admin_prod, admin_roles, campaign_dashboard, team_events, cleanup_events, content_flags, contributions, decay, device_tokens, events, geo_units, groups, health, leaderboard, marketplace, onboarding, partners, payments, problem_reports, sponsorship_pools, sponsorships, tiles, upload, users
+from app.api.routes import account, admin, admin_prod, admin_roles, beta_agreement, campaign_dashboard, team_events, cleanup_events, content_flags, contributions, decay, device_tokens, events, geo_units, groups, health, leaderboard, marketplace, onboarding, partners, payments, problem_reports, sponsorship_pools, sponsorships, tiles, upload, users
 from app.core.config import settings
 
 if settings.sentry_dsn:
@@ -47,10 +47,13 @@ app.include_router(account.router, prefix="/api")
 app.include_router(admin_prod.router, prefix="/api")
 app.include_router(admin_roles.router, prefix="/api")
 app.include_router(team_events.router, prefix="/api")
-app.include_router(payments.router, prefix="/api")
-app.include_router(sponsorships.router, prefix="/api")
-app.include_router(sponsorship_pools.router, prefix="/api")
-app.include_router(marketplace.router, prefix="/api")
+# Money routers: a payments beta tester must sign the beta agreement before any write.
+beta_gate = [Depends(beta_agreement.require_beta_signature)]
+app.include_router(payments.router, prefix="/api", dependencies=beta_gate)
+app.include_router(sponsorships.router, prefix="/api", dependencies=beta_gate)
+app.include_router(sponsorship_pools.router, prefix="/api", dependencies=beta_gate)
+app.include_router(marketplace.router, prefix="/api", dependencies=beta_gate)
+app.include_router(beta_agreement.router, prefix="/api")
 app.include_router(onboarding.router, prefix="/api")
 if not settings.is_production:
     app.include_router(admin.router, prefix="/api")

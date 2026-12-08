@@ -128,7 +128,7 @@ An "Admin guide" link in the panel header opens a triggerable, tab-by-tab walkth
 
 Site admins implicitly inherit every group-admin and business-admin capability above (checks for `is_admin` short-circuit several of those gates, e.g. the business campaign-linkage restriction).
 
-**Rewards beta access:** site admins can flag individual users as rewards beta testers (Admin > Admins tab), which opens Earn, Hire and Impact and the Rewards tabs for them before payments go live. Perks and other payment surfaces are unaffected.
+**Rewards beta access:** site admins can flag individual users as rewards beta testers (Admin > Admins tab), which opens Earn, Hire and Impact and the Rewards tabs for them before payments go live. Perks and other payment surfaces are unaffected. Until payments go live, a flagged tester must sign the payments beta agreement (full legal name, 18+ confirmation) before using Earn, Fund or Impact; the money actions elsewhere are blocked until they do.
 
 **Group payouts:** any group admin can add the bank account the group's sponsorship money goes to (Group edit page, "Set up group payouts", done once through Stripe). A group needs this before it can host a sponsored event or be funded directly. When Frontline approves a group's allocation the money is sent to that account automatically, and group admins are notified. Direct gifts to a group ("Support this group") skip review: the payment goes straight to the group's account and is final, and payments admins can see each gift in the Sponsorships list. If the account is not ready yet the reward waits and is paid as soon as setup finishes.
 

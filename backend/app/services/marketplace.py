@@ -181,6 +181,8 @@ async def accept_agreement(
         raise MarketplaceError("Type your full legal name to accept.")
     if kind == "cleaner" and not is_adult:
         raise MarketplaceError("You must confirm you are at least 18 to become a cleaner.")
+    if kind == "beta" and not is_adult:
+        raise MarketplaceError("You must confirm you are at least 18 to join the payments beta.")
     agreement = await current_agreement(db, kind)
     await db.execute(
         text(

@@ -15,11 +15,17 @@ type Agreement = { id: string; kind: string; version: number; title: string; bod
 export default function AgreementAccept({
   kind,
   onAccepted,
+  agreement: provided,
+  submit: submitOverride,
 }: {
-  kind: "cleaner" | "customer";
+  kind: "cleaner" | "customer" | "beta";
   onAccepted: () => void;
+  /** Pass both to use an agreement that is not served by the marketplace API. */
+  agreement?: Pick<Agreement, "version" | "title" | "body">;
+  submit?: (body: { legal_name: string; is_adult: boolean; app_version: string }) => Promise<void>;
 }) {
-  const [agreement, setAgreement] = useState<Agreement | null>(null);
+  const [fetched, setFetched] = useState<Agreement | null>(null);
+  const agreement = provided ?? fetched;
   const [loadError, setLoadError] = useState<string | null>(null);
   const [readToEnd, setReadToEnd] = useState(false);
   const [agree, setAgree] = useState(false);
@@ -30,14 +36,15 @@ export default function AgreementAccept({
   const scroller = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    if (provided) return;
     let live = true;
     mk<Agreement>(`/agreements/${kind}`)
-      .then((a) => live && setAgreement(a))
+      .then((a) => live && setFetched(a))
       .catch((e: Error) => live && setLoadError(e.message));
     return () => {
       live = false;
     };
-  }, [kind]);
+  }, [kind, provided]);
 
   function onScroll() {
     const el = scroller.current;
@@ -48,10 +55,9 @@ export default function AgreementAccept({
     setBusy(true);
     setError(null);
     try {
-      await mk("/agreements/accept", {
-        method: "POST",
-        body: { kind, legal_name: name, is_adult: adult, app_version: "web" },
-      });
+      const signature = { legal_name: name, is_adult: adult, app_version: "web" };
+      if (submitOverride) await submitOverride(signature);
+      else await mk("/agreements/accept", { method: "POST", body: { kind, ...signature } });
       onAccepted();
     } catch (e) {
       setError((e as Error).message);
@@ -63,7 +69,7 @@ export default function AgreementAccept({
   if (loadError) return <p className="text-sm text-red-400">{loadError}</p>;
   if (!agreement) return <p className="text-sm text-zinc-500">Loading agreement...</p>;
 
-  const ready = readToEnd && agree && name.trim().length >= 3 && (kind !== "cleaner" || adult);
+  const ready = readToEnd && agree && name.trim().length >= 3 && (kind === "customer" || adult);
 
   return (
     <Card className="space-y-4">
@@ -89,7 +95,7 @@ export default function AgreementAccept({
         />
         <span>I have read and agree to this agreement.</span>
       </label>
-      {kind === "cleaner" && (
+      {kind !== "customer" && (
         <label className="flex items-start gap-3 text-sm text-zinc-200">
           <input
             type="checkbox"

@@ -22,6 +22,8 @@ from app.services.event_permissions import (
 from app.services.game_settings import get_game_settings
 from app.services import sponsored_cleanups
 from app.services import stripe_mode
+from app.services.beta_agreement import UNSIGNED_MESSAGE as BETA_UNSIGNED_MESSAGE
+from app.services.beta_agreement import needs_signature as needs_beta_signature
 
 router = APIRouter(prefix="/cleanup-events", tags=["cleanup-events"])
 
@@ -998,6 +1000,8 @@ async def create_cleanup_event(payload: CreateCleanupEventRequest, db: AsyncSess
         raise HTTPException(status_code=403, detail="Campaign is not accepting new events")
 
     if payload.sponsorship_id is not None:
+        if await needs_beta_signature(db, payload.organizer_user_id):
+            raise HTTPException(status_code=403, detail=BETA_UNSIGNED_MESSAGE)
         try:
             await sponsored_cleanups.validate_event_pool(
                 db,
