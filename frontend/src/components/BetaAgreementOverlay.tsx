@@ -1,22 +1,17 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { useRouter } from "next/navigation";
 import AgreementAccept from "@/components/marketplace/AgreementAccept";
 import { acceptBetaAgreement } from "@/app/beta-agreement/actions";
 
-const GATED_PATHS = ["/earn", "/fund", "/impact"];
-
-/** Full-screen block over the money pages. Checked on the client because the root layout does not rerender on navigation. */
+/** Full-screen block over the money pages. */
 export default function BetaAgreementOverlay({
   agreement,
 }: {
   agreement: { version: number; title: string; body: string };
 }) {
-  const pathname = usePathname();
   const router = useRouter();
-  if (!GATED_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`))) return null;
-
   return (
     <div
       role="dialog"
