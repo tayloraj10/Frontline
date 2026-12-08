@@ -9,6 +9,7 @@
 | Release notes | every PR | yes. Needs a new `unreleased` bullet when `frontend/src` changed |
 | Migration files | every PR | yes. Naming, unique numbers, new ones numbered highest, no edits to existing migrations |
 | Prod migrations | after merge to master, when migrations changed. Also by hand | n/a. Waits for your approval in the `production` environment |
+| Vercel (frontend deploy) | PR pushes and merges, only when `frontend/` changed | no. Set in Vercel > Settings > Build and Deployment > Ignored Build Step > Custom: `git diff HEAD^ HEAD --quiet -- .` |
 | Dependabot | weekly | opens PRs |
 | Supabase keepalive | twice a week | no |
 
@@ -57,7 +58,9 @@ Added 2026-12-06. Tick each off after it has run for real once.
 - [ ] Migration PR: the Migration files check on a PR that adds a migration, and on one that edits an old one (label `edits-existing-migration`)
 - [ ] Release due comment (last step of release-notes.yml): on a PR that leaves 5+ unreleased bullets, or 1+ bullets and 14+ days since the last release, the PR gets one "Release due" comment (updated in place) telling you to run /release on the branch before merging. It should disappear once the branch stamps a release, and stay silent on Dependabot and fork PRs. Thresholds are MAX_BULLETS and MAX_DAYS in that step.
 - [ ] Prod migrations summary and PR comment: after the first merged migration PR, check the run page shows the summary box and the merged PR gets an "applied" comment (and that a failure posts the FAILED comment)
-- [ ] Prod migrations: first baseline attempt (2026-12-06) failed with "Permission denied" because the script was not executable; workflow now calls it with `bash`. Re-run once that is on master. Then `baseline` by hand, then `plan`, then the first automatic run after merge (approval click, per-file "Applying" lines, final "Verified" line, failure stops the run)
+- [ ] Prod migrations: first baseline attempt (2026-12-06) failed with "Permission denied" because the script was not executable; workflow now calls it with `bash`. Re-run once that is on master. Then `baseline` by hand, then `plan`, then the first automatic run after merge (approval click, per-file "Applying" lines, final "Done" line, failure stops the run)
+- [ ] Vercel, should build (added 2026-12-08): a PR that changes something in `frontend/` gets a preview, and merging it deploys production
+- [ ] Vercel, should skip (added 2026-12-08): a PR with no `frontend/` changes (backend or docs only) shows the Vercel deployment as Canceled, both on the PR and after merge
 - [ ] Release notes: the "needs a new bullet" rule on a normal frontend PR, and the `no-release-notes` label bypass
 - [ ] Release reminder notice showing the unreleased count
 - [ ] `/release` stamping on a PR branch, then the check passing on that PR
