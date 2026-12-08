@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 
 type Tester = { id: string; username: string | null };
@@ -16,26 +16,23 @@ export default function RewardsBetaCard() {
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    const { data, error: e } = await createClient()
+  const [reloadKey, setReloadKey] = useState(0);
+
+  useEffect(() => {
+    createClient()
       .schema("public")
       .from("profiles")
       .select("id, username")
       .eq("rewards_beta", true)
-      .order("username");
-    if (e) setError(e.message);
-    else setTesters(data ?? []);
-  }, []);
+      .order("username")
+      .then(({ data, error: e }) => {
+        if (e) setError(e.message);
+        else setTesters(data ?? []);
+      });
+  }, [reloadKey]);
 
   useEffect(() => {
-    load();
-  }, [load]);
-
-  useEffect(() => {
-    if (query.trim().length < 2) {
-      setResults([]);
-      return;
-    }
+    if (query.trim().length < 2) return;
     const t = setTimeout(async () => {
       const res = await fetch(`/api/admin/users/search?q=${encodeURIComponent(query.trim())}`);
       setResults(res.ok ? await res.json() : []);
@@ -51,7 +48,7 @@ export default function RewardsBetaCard() {
     if (e) return setError(e.message);
     setQuery("");
     setResults([]);
-    await load();
+    setReloadKey((k) => k + 1);
   }
 
   return (
@@ -60,8 +57,12 @@ export default function RewardsBetaCard() {
       <p className="text-xs text-zinc-500 -mt-2">
         These users can open Earn, Hire and Impact (and see the Rewards tabs) before Payments enabled is turned on.
         Perks and every other payments surface are not affected. Hire still needs marketplace_enabled.
+        Each of them must sign the payments beta agreement before using these pages.
       </p>
-      <input className={`${inputCls} w-full`} placeholder="Search by username or email..." value={query} onChange={(e) => setQuery(e.target.value)} />
+      <input className={`${inputCls} w-full`} placeholder="Search by username or email..." value={query} onChange={(e) => {
+        setQuery(e.target.value);
+        if (e.target.value.trim().length < 2) setResults([]);
+      }} />
       {results.length > 0 && (
         <ul className="rounded-lg border border-zinc-800 bg-zinc-950 max-h-56 overflow-y-auto">
           {results.map((u) => (
