@@ -57,6 +57,7 @@ import { hasRouteTrackingCapability } from "@/lib/capacitor";
 import BodyPortal from "@/components/ui/BodyPortal";
 const EventFlyerModal = dynamic(() => import("@/components/cleanups/EventFlyerModal"), { ssr: false });
 import PlusFlair from "@/components/billing/PlusFlair";
+import { EventTimeBanner } from "@/components/cleanups/EventTimeWarning";
 import { describeRule } from "@/app/earn/SponsoredSites";
 import Spinner from "@/components/ui/Spinner";
 
@@ -614,6 +615,14 @@ export default function CleanupEventDetail({
           <p className="mt-0.5 text-xs text-zinc-500">
             Check-in window: {formatCheckInWindow(event.check_in_window_start, event.check_in_window_end)}
           </p>
+        )}
+        {effectiveIsOrganizer && !isCancelled && livePhase !== "after" && (
+          <EventTimeBanner
+            eventId={event.id}
+            start={event.scheduled_start}
+            end={event.scheduled_end}
+            editHref={`/groups/${event.group_slug}/events/${event.id}/edit`}
+          />
         )}
         <div className="mt-2">
           {event.logging_mode === "organizer_total" ? (

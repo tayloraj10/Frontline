@@ -83,6 +83,7 @@ Last updated: 2026-09-13.
   - Optional decorative planned route (does not credit any zip/geo-unit — separate from the real zip-crediting route-mode contribution).
   - A shareable join code for GPS-free check-in.
 - Edit or cancel an existing event (cancel confirms via dialog; cancelled events hide RSVP/check-in).
+- Event time sanity warnings (non-blocking): both create flows and the edit form flag a start in the past, a start over a year away, a start between 10 PM and 5 AM, or a duration under 30 minutes or over 6 hours. Creation only (not edit or the event page) also flags a start or end that is not on a quarter hour. Organizers see the same checks (except "in the past") on the event page until the event ends, and can dismiss them. Dismissal is per device and resets if the times change.
 - Guided event page for organizers: Before / During / After tabs (opens on the current phase, derived from start, end and check-in window) with a flag strip that calls out what needs attention (no RSVPs, people not checked in, totals not logged, trash reports eligible to clear, no photos or routes) and a button that jumps to the fix. An "Everything" view remains available.
 - Manually add an attendee by searching users and RSVPing them on their behalf.
 - Manually check in an attendee (skips their own GPS/code check-in).

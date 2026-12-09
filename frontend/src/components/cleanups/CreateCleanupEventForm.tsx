@@ -1,6 +1,7 @@
 "use client";
 
 import InlineTip from "@/components/walkthrough/InlineTip";
+import { EventTimeFormWarnings } from "@/components/cleanups/EventTimeWarning";
 import PermissionHelp from "@/components/PermissionHelp";
 import { useRef, useState } from "react";
 import { useRouter } from "@/lib/useProgressRouter";
@@ -295,6 +296,14 @@ export default function CreateCleanupEventForm({
           )}
         </div>
       </div>
+
+      {/* Editing an already-past event is normal, so only flag the past once the start is changed. */}
+      <EventTimeFormWarnings
+        start={scheduledStart}
+        end={scheduledEnd}
+        flagPast={mode === "create" || scheduledStart !== toDatetimeLocal(initialValues?.scheduledStart ?? null)}
+        flagOddMinutes={mode === "create"}
+      />
 
       <div className="space-y-2">
         <div className="flex items-center justify-between gap-2">
