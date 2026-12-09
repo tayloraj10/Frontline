@@ -11,6 +11,33 @@ import NotificationPrimer from "@/components/NotificationPrimer";
 // Mounted once in the root layout. No-ops entirely on web — everything here
 // only matters inside the Capacitor-wrapped iOS/Android build.
 export default function NativeAppBridge() {
+  // The iOS app can leave the keyboard's space blank after it closes. Once focus
+  // leaves a text field, nudge the page height so everything lays out again.
+  useEffect(() => {
+    if (!isNativePlatform() || !/iPhone|iPad|iPod/.test(navigator.userAgent)) return;
+
+    let timer: ReturnType<typeof setTimeout>;
+    const restoreLayout = () => {
+      clearTimeout(timer);
+      // Wait out the keyboard's closing animation.
+      timer = setTimeout(() => {
+        // Focus moved to another field, so the keyboard is still open.
+        if (document.activeElement?.matches("input, textarea, [contenteditable='true']")) return;
+        window.scrollTo(0, 0);
+        document.body.style.height = "calc(100% - 1px)";
+        requestAnimationFrame(() => {
+          document.body.style.height = "";
+        });
+      }, 300);
+    };
+
+    document.addEventListener("focusout", restoreLayout);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("focusout", restoreLayout);
+    };
+  }, []);
+
   useEffect(() => {
     if (!isNativePlatform()) return;
 
