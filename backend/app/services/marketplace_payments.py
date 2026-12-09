@@ -1,6 +1,6 @@
 """Money movement for Hire jobs on Stripe.
 
-Model: the customer saves a card (Checkout setup mode). When a cleaner takes the job the card is
+Model: the customer saves a payment method (Checkout setup mode). When a cleaner takes the job it is
 charged the full price into the platform balance (that is the hold; hold_status 'held'). On release
 the cleaner's share is transferred to their Connect account and the platform keeps the fee. On
 cancel or refund the charge is refunded. Each call carries an idempotency key per job so a retry
@@ -22,6 +22,7 @@ from app.core.config import settings
 from app.services import connect
 from app.services import payments as payments_service
 from app.services import stripe_mode
+from app.services.checkout_methods import PAYMENT_METHOD_TYPES, create_checkout_session
 from app.services.stripe_return import stripe_return_url
 
 logger = logging.getLogger(__name__)
@@ -51,9 +52,11 @@ async def _customer_id(db: AsyncSession, user_id: UUID) -> str | None:
 
 
 def _cards(customer_id: str) -> list:
-    """Saved cards, newest first. The newest is the one shown and charged, so "Change card" is just adding one."""
-    cards = list(_client().payment_methods.list(params={"customer": customer_id, "type": "card"}).data)
-    return sorted(cards, key=lambda pm: pm.created, reverse=True)
+    """Saved payment methods of any kind we offer, newest first. The newest is the one shown and charged, so
+    "Change" is just adding one."""
+    saved = _client().payment_methods.list(params={"customer": customer_id}).data
+    usable = [pm for pm in saved if pm.type in (*PAYMENT_METHOD_TYPES, "link")]
+    return sorted(usable, key=lambda pm: pm.created, reverse=True)
 
 
 async def _set_card_flag(db: AsyncSession, user_id: UUID, has_card: bool) -> None:
@@ -76,8 +79,10 @@ async def card_status(db: AsyncSession, user_id: UUID) -> dict:
     await _set_card_flag(db, user_id, bool(cards))
     if not cards:
         return {"configured": True, "has_card": False}
-    card = cards[0].card
-    return {"configured": True, "has_card": True, "brand": card.brand, "last4": card.last4}
+    newest = cards[0]
+    if newest.type != "card":  # a Link method has no card number to show
+        return {"configured": True, "has_card": True, "brand": newest.type}
+    return {"configured": True, "has_card": True, "brand": newest.card.brand, "last4": newest.card.last4}
 
 
 async def remove_card(db: AsyncSession, user_id: UUID) -> dict:
@@ -91,7 +96,7 @@ async def remove_card(db: AsyncSession, user_id: UUID) -> dict:
             _client().payment_methods.detach(pm.id)
     except stripe.StripeError as e:
         logger.exception("Stripe card removal failed for user %s", user_id)
-        raise PaymentError("Could not remove the card. Try again in a moment.") from e
+        raise PaymentError("Could not remove the payment method. Try again in a moment.") from e
     await _set_card_flag(db, user_id, False)
     return {"configured": True, "has_card": False}
 
@@ -101,12 +106,12 @@ async def create_card_setup_url(db: AsyncSession, user_id: UUID, return_path: st
         raise PaymentError("Payments are not configured.")
     customer_id = await payments_service.get_or_create_customer(db, "user", user_id, None, None)
     base = settings.frontend_url.rstrip("/")
-    session = _client().checkout.sessions.create(
-        params={
+    session = create_checkout_session(
+        _client(),
+        {
             "mode": "setup",
             "customer": customer_id,
             "currency": "usd",
-            "payment_method_types": ["card"],
             "success_url": stripe_return_url(base, return_path, "", from_app),
             "cancel_url": stripe_return_url(base, return_path, "", from_app),
         }
@@ -133,9 +138,9 @@ async def charge_job(db: AsyncSession, job: dict) -> str | None:
         cards = _cards(customer_id) if customer_id else []
     except stripe.StripeError as e:
         logger.exception("Stripe card lookup failed for job %s", job["id"])
-        raise PaymentError("The person who posted this job has no usable payment card on file.") from e
+        raise PaymentError("The person who posted this job has no usable payment method on file.") from e
     if not cards:
-        raise PaymentError("The person who posted this job has no payment card on file.")
+        raise PaymentError("The person who posted this job has no payment method on file.")
     try:
         pi = _client().payment_intents.create(
             params={
@@ -143,6 +148,7 @@ async def charge_job(db: AsyncSession, job: dict) -> str | None:
                 "currency": "usd",
                 "customer": customer_id,
                 "payment_method": cards[0].id,
+                "payment_method_types": [cards[0].type],
                 "off_session": True,
                 "confirm": True,
                 "description": f"Frontline Hire: {job['title']}"[:200],
@@ -152,12 +158,12 @@ async def charge_job(db: AsyncSession, job: dict) -> str | None:
             options={"idempotency_key": f"mk-charge-{job['id']}-{job.get('claim_count') or 0}"},
         )
     except stripe.CardError as e:
-        raise PaymentError("The customer's card was declined, so this job cannot be taken right now.") from e
+        raise PaymentError("The customer's payment was declined, so this job cannot be taken right now.") from e
     except stripe.StripeError as e:
         logger.exception("Stripe charge failed for job %s", job["id"])
         raise PaymentError("Payment could not be processed. Try again in a moment.") from e
     if pi.status != "succeeded":
-        raise PaymentError("The customer's card needs extra verification, so this job cannot be taken right now.")
+        raise PaymentError("The customer's payment needs extra verification, so this job cannot be taken right now.")
     return pi.id
 
 

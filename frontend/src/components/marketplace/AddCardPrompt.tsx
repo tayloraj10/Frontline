@@ -7,7 +7,7 @@ import { Card } from "@/components/ui/Card";
 import { mk } from "@/lib/marketplace";
 import { inNativeApp } from "@/lib/nativeApp";
 
-/** Sends the person to Stripe's hosted page to save a card. Adding a new card also replaces the old one. */
+/** Sends the person to Stripe's hosted page to save a payment method. Adding a new one also replaces the old one. */
 export async function startCardSetup(returnPath: string) {
   const { url } = await mk<{ url: string }>("/payments/card/setup", {
     method: "POST",
@@ -16,7 +16,7 @@ export async function startCardSetup(returnPath: string) {
   window.location.href = url;
 }
 
-/** Shown on Fund and the post job page when there is no saved card. Stripe hosts the card entry. */
+/** Shown on Fund and the post job page when there is no saved payment method. Stripe hosts the entry. */
 export default function AddCardPrompt({
   returnPath,
   note,
@@ -44,11 +44,11 @@ export default function AddCardPrompt({
     <Card className={`space-y-3 ${className}`}>
       <div className="flex items-center gap-2">
         <CreditCard className="h-5 w-5 text-emerald-300" aria-hidden="true" />
-        <p className="font-bold text-zinc-100">Add a payment card</p>
+        <p className="font-bold text-zinc-100">Add a payment method</p>
       </div>
       <p className="text-sm text-zinc-400">
-        Posting is free. Your card is charged only when a cleaner takes the job, and the money is held until you confirm
-        the work. Cancel before the work starts for a full refund.
+        Add a card or bank account. Posting is free: you are charged only when a cleaner takes the job, and the money is
+        held until you confirm the work. Cancel before the work starts for a full refund.
       </p>
       {note && <p className="text-sm text-zinc-400">{note}</p>}
       {error && (
@@ -57,7 +57,7 @@ export default function AddCardPrompt({
         </p>
       )}
       <Button loading={busy} onClick={start}>
-        Add card
+        Add payment method
       </Button>
     </Card>
   );

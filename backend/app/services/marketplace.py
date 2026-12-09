@@ -447,7 +447,7 @@ async def create_job(
         if not await has_admin_role(db, customer_id, "payments_admin"):
             raise MarketplaceError("Only a payments admin can fund a job from the Frontline balance.", 403)
     if pool_id is None and not house_funded and not (await mp.card_status(db, customer_id))["has_card"]:
-        raise MarketplaceError("Add a payment card before posting a job. You are only charged when a cleaner takes it.", 402)
+        raise MarketplaceError("Add a card or bank account before posting a job. You are only charged when a cleaner takes it.", 402)
     if pool_id is not None:
         cleaner_id = None  # a pool job always goes on the board
     if cleaner_id is not None:
@@ -1152,7 +1152,7 @@ async def accept_direct_job(db: AsyncSession, job_id: UUID, cleaner_id: UUID, sa
     await db.commit()
     await _notify_safe(
         db, job["customer_id"], "marketplace_job_accepted", "Your booking request was accepted",
-        f"\"{job['title']}\" was accepted. Your card has been charged and the cleaner will contact you in the job chat.",
+        f"\"{job['title']}\" was accepted. You have been charged and the cleaner will contact you in the job chat.",
         f"/fund/jobs/{job_id}", "View job",
     )
     return await get_job(db, job_id, cleaner_id)

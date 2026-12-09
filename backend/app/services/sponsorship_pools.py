@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.services import stripe_mode
+from app.services.checkout_methods import create_checkout_session
 from app.services.admin_roles import can_see_house_tag
 from app.services import connect, sponsored_cleanups
 from app.services.marketplace import _notify_safe
@@ -296,7 +297,7 @@ async def _refund_contributions(db: AsyncSession, pool_id: UUID, only_id: str | 
             done += 1
             await _notify_safe(
                 db, r.user_id, "sponsorship_pool_refunded", "Pool refunded",
-                f"${r.charged_cents / 100:.2f} is on its way back to your card.", "/fund", "Open",
+                f"${r.charged_cents / 100:.2f} is on its way back to your original payment method.", "/fund", "Open",
             )
         except Exception:
             await db.rollback()
@@ -640,8 +641,9 @@ async def _start_checkout(
     await db.commit()
     meta = {"pool_contribution_id": str(row.id), "pool_id": str(pool_id)}
     try:
-        session = _client().checkout.sessions.create(
-            params={
+        session = create_checkout_session(
+            _client(),
+            {
                 "mode": "payment",
                 "line_items": [{
                     "price_data": {

@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.services import stripe_mode
+from app.services.checkout_methods import create_checkout_session
 from app.services.admin_roles import can_see_house_tag
 from app.services import connect as connect_service
 from app.services import payments as payments_service
@@ -182,8 +183,9 @@ async def create_sponsorship_checkout_session(
         return success_url
 
     client = _client()
-    session = client.checkout.sessions.create(
-        params={
+    session = create_checkout_session(
+        client,
+        {
             "mode": "payment",
             "line_items": [
                 {
@@ -457,11 +459,11 @@ async def mark_refunded_from_charge(db: AsyncSession, charge: dict) -> None:
     from app.services.marketplace import _notify_safe
 
     if full:
-        body = f"${charged / 100:,.2f} went back to your card, so the sponsorship is closed."
+        body = f"${charged / 100:,.2f} went back to your original payment method, so the sponsorship is closed."
     elif row.status == "closing":
-        body = f"${delta / 100:,.2f} of your ${charged / 100:,.2f} went back to your card."
+        body = f"${delta / 100:,.2f} of your ${charged / 100:,.2f} went back to your original payment method."
     else:
-        body = f"${delta / 100:,.2f} of your ${charged / 100:,.2f} went back to your card. The rest stays in the sponsorship."
+        body = f"${delta / 100:,.2f} of your ${charged / 100:,.2f} went back to your original payment method. The rest stays in the sponsorship."
     await _notify_safe(db, row.notify_uid, "sponsorship_refunded", "Your sponsorship was refunded", body, "/earn", "Open Earn")
 
 
@@ -664,8 +666,9 @@ async def create_topup_checkout_session(
     await db.commit()
 
     name = parent["site_label"] or parent["area_name"] or "a sponsored cleanup"
-    session = _client().checkout.sessions.create(
-        params={
+    session = create_checkout_session(
+        _client(),
+        {
             "mode": "payment",
             "line_items": [
                 {

@@ -492,7 +492,7 @@ export default function JobForm({
               )}
             </span>
           </div>
-          <p className="pt-1 text-xs text-zinc-500">Your card is charged only when a cleaner takes the job.</p>
+          <p className="pt-1 text-xs text-zinc-500">You are charged only when a cleaner takes the job.</p>
           <ServiceFeeInfo />
         </Card>
       )}

@@ -12,6 +12,7 @@ import EarnGuideCard from "@/components/marketplace/EarnGuideCard";
 import StripeTestBanner from "@/components/billing/StripeTestBanner";
 import MoneySupport from "@/components/ui/MoneySupport";
 import PayoutSetupCard from "./PayoutSetupCard";
+import PaymentMethodsInfo from "@/components/billing/PaymentMethodsInfo";
 import DailyLimitNote from "@/components/billing/DailyLimitNote";
 import { getSponsorBusinesses } from "@/lib/sponsorBusinesses";
 import { canManageMoney, staffPassesGate } from "@/lib/adminRoles";
@@ -141,6 +142,7 @@ export default async function SponsorshipsPage() {
             {hireOn && <EarnGuideCard />}
             {user && <AwaitingReview />}
             {user && <PayoutSetupCard className="mb-4" />}
+            <PaymentMethodsInfo side="get-paid" />
             {user && <DailyLimitNote className="mb-4" />}
           </>
         }
