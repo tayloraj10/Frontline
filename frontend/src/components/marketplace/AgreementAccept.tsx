@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import Button from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Field, TextInput } from "@/components/ui/fields";
@@ -17,12 +18,15 @@ export default function AgreementAccept({
   onAccepted,
   agreement: provided,
   submit: submitOverride,
+  fill,
 }: {
   kind: "cleaner" | "customer" | "beta";
   onAccepted: () => void;
   /** Pass both to use an agreement that is not served by the marketplace API. */
   agreement?: Pick<Agreement, "version" | "title" | "body">;
   submit?: (body: { legal_name: string; is_adult: boolean; app_version: string }) => Promise<void>;
+  /** Stretch to the parent's height and let the agreement text take the leftover space. */
+  fill?: boolean;
 }) {
   const [fetched, setFetched] = useState<Agreement | null>(null);
   const agreement = provided ?? fetched;
@@ -33,7 +37,7 @@ export default function AgreementAccept({
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const scroller = useRef<HTMLDivElement>(null);
+  const [fullScreen, setFullScreen] = useState(false);
 
   useEffect(() => {
     if (provided) return;
@@ -46,9 +50,8 @@ export default function AgreementAccept({
     };
   }, [kind, provided]);
 
-  function onScroll() {
-    const el = scroller.current;
-    if (el && el.scrollTop + el.clientHeight >= el.scrollHeight - 8) setReadToEnd(true);
+  function markIfAtEnd(el: HTMLElement) {
+    if (el.scrollTop + el.clientHeight >= el.scrollHeight - 8) setReadToEnd(true);
   }
 
   async function submit() {
@@ -72,17 +75,21 @@ export default function AgreementAccept({
   const ready = readToEnd && agree && name.trim().length >= 3 && (kind === "customer" || adult);
 
   return (
-    <Card className="space-y-4">
-      <div>
-        <h2 className="font-display text-lg font-extrabold text-zinc-100">{agreement.title}</h2>
-        <p className="text-xs text-zinc-500">Version {agreement.version}. Read to the end to continue.</p>
-      </div>
-      <div
-        ref={scroller}
-        onScroll={onScroll}
-        className="max-h-64 overflow-y-auto whitespace-pre-wrap rounded-2xl bg-zinc-950/60 p-4 text-sm leading-relaxed text-zinc-300 ring-1 ring-inset ring-white/5"
-      >
-        {agreement.body}
+    <Card className={fill ? "flex flex-1 flex-col gap-3" : "space-y-4"}>
+      <h2 className="font-display text-lg font-extrabold text-zinc-100">{agreement.title}</h2>
+      <Button variant="secondary" className="w-full" onClick={() => setFullScreen(true)}>
+        Read full screen
+      </Button>
+      {/* The outer box owns the rounded corners; the scroller is inset so its scrollbar stays inside them. */}
+      <div className={`rounded-2xl bg-zinc-950/60 ring-1 ring-inset ring-white/5 ${fill ? "relative min-h-24 flex-1" : "py-2 pr-1"}`}>
+        <div
+          onScroll={(e) => markIfAtEnd(e.currentTarget)}
+          className={`overflow-y-auto whitespace-pre-wrap px-4 py-2 text-sm leading-relaxed text-zinc-300 [scrollbar-color:#3f3f46_transparent] [scrollbar-width:thin] ${
+            fill ? "absolute bottom-2 left-0 right-1 top-2" : "max-h-[35dvh]"
+          }`}
+        >
+          {agreement.body}
+        </div>
       </div>
       {!readToEnd && <p className="text-xs text-amber-400">Scroll to the end of the agreement to enable the checkboxes.</p>}
       <label className="flex items-start gap-3 text-sm text-zinc-200">
@@ -114,6 +121,37 @@ export default function AgreementAccept({
       <Button className="w-full" disabled={!ready} loading={busy} onClick={submit}>
         Accept and continue
       </Button>
+      {fullScreen &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={agreement.title}
+            className="fixed inset-0 z-[100] flex flex-col bg-zinc-950 pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2 className="mx-auto w-full max-w-2xl px-4 py-3 font-display text-base font-extrabold text-zinc-100">
+              {agreement.title}
+            </h2>
+            <div
+              ref={(el) => {
+                if (el) markIfAtEnd(el);
+              }}
+              onScroll={(e) => markIfAtEnd(e.currentTarget)}
+              className="min-h-0 flex-1 overflow-y-auto overscroll-contain border-y border-white/10"
+            >
+              <p className="mx-auto max-w-2xl whitespace-pre-wrap p-4 text-base leading-relaxed text-zinc-300">
+                {agreement.body}
+              </p>
+            </div>
+            <div className="mx-auto w-full max-w-2xl p-4">
+              <Button className="w-full" onClick={() => setFullScreen(false)}>
+                Done
+              </Button>
+            </div>
+          </div>,
+          document.body
+        )}
     </Card>
   );
 }
