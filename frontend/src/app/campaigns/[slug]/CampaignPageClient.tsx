@@ -22,6 +22,14 @@ import { listCampaignCleanupRoutes, type CampaignCleanupRoute, type RouteLineStr
 import { listTeamEvents, getTeamEvent, type TeamEventDetail } from "@/lib/teamEvents";
 import { useGameSettings } from "@/lib/gameSettings";
 import { formatPoints } from "@/lib/formatPoints";
+import {
+  MAP_ROW_CLASS,
+  fetchActivityLocations,
+  mapRowProps,
+  useActivityLocations,
+  type ActivityFocus,
+  type ActivityLocation,
+} from "@/lib/activityLocations";
 import Avatar from "@/components/ui/Avatar";
 import PlusFlair from "@/components/billing/PlusFlair";
 import RankBadge from "@/components/ui/RankBadge";
@@ -381,6 +389,8 @@ interface Props {
   cleanupEvents?: MapCleanupEvent[];
   focusCoords?: { latitude: number; longitude: number; zoom?: number } | null;
   focusEventId?: string | null;
+  focusActivityId?: string | null;
+  focusReportId?: string | null;
   /** From ?action=, used by onboarding checklist deep links. */
   initialAction?: ChecklistAction | null;
   bagMetrics?: { small: number; large: number; pounds: number };
@@ -834,12 +844,16 @@ function ActivityPanel({
   emptyMessage = "No activity yet.",
   onDelete,
   deletingId,
+  locations,
+  onShowActivity,
 }: {
   items: ActivityItem[];
   unit: string;
   emptyMessage?: string;
   onDelete?: (id: string) => void;
   deletingId?: string | null;
+  locations: Map<string, ActivityLocation>;
+  onShowActivity: (activity: ActivityLocation) => void;
 }) {
   if (items.length === 0) {
     return (
@@ -894,8 +908,14 @@ function ActivityPanel({
         if (item.large_bags) breakdownParts.push(`${item.large_bags.toLocaleString()} large bag${item.large_bags !== 1 ? "s" : ""}`);
         if (item.pounds) breakdownParts.push(`${Math.round(item.pounds).toLocaleString()} lbs`);
 
+        const spot = locations.get(item.id);
+
         return (
-          <li key={item.id} className="flex items-start gap-3 py-3">
+          <li
+            key={item.id}
+            className={`flex items-start gap-3 py-3 ${spot ? MAP_ROW_CLASS : ""}`}
+            {...(spot ? mapRowProps(() => onShowActivity(spot)) : {})}
+          >
             <Avatar avatarUrl={item.actorAvatarUrl} name={item.actorName || "?"} username={item.actorUsername} size="md" />
             <div className="flex-1 min-w-0">
               <div className="flex items-start justify-between gap-2">
@@ -1033,6 +1053,8 @@ function PanelContent({
   bagMetrics,
   onDeleteContribution,
   deletingContributionId,
+  activityLocations,
+  onShowActivity,
 }: {
   openPanel: PanelKey;
   leaderboard: { users: LeaderboardEntry[]; groups: LeaderboardEntry[]; uniqueContributors: number };
@@ -1048,6 +1070,8 @@ function PanelContent({
   bagMetrics: { small: number; large: number; pounds: number };
   onDeleteContribution?: (id: string) => void;
   deletingContributionId?: string | null;
+  activityLocations: Map<string, ActivityLocation>;
+  onShowActivity: (activity: ActivityLocation) => void;
 }) {
   return (
     <AnimatePresence mode="wait" initial={false}>
@@ -1061,7 +1085,9 @@ function PanelContent({
         {openPanel === "leaderboard" && (
           <LeaderboardPanel users={leaderboard.users} groups={leaderboard.groups} unit={unit} campaignType={campaignType} />
         )}
-        {openPanel === "activity" && <ActivityPanel items={activityItems} unit={unit} />}
+        {openPanel === "activity" && (
+          <ActivityPanel items={activityItems} unit={unit} locations={activityLocations} onShowActivity={onShowActivity} />
+        )}
         {openPanel === "mine" && (
           <>
             {userUsername && (
@@ -1081,6 +1107,8 @@ function PanelContent({
               emptyMessage="You haven't contributed yet."
               onDelete={onDeleteContribution}
               deletingId={deletingContributionId}
+              locations={activityLocations}
+              onShowActivity={onShowActivity}
             />
           </>
         )}
@@ -1129,6 +1157,8 @@ export default function CampaignPageClient({
   cleanupEvents,
   focusCoords,
   focusEventId,
+  focusActivityId,
+  focusReportId,
   initialAction = null,
   bagMetrics = { small: 0, large: 0, pounds: 0 },
   contributionCount = 0,
@@ -1166,6 +1196,24 @@ export default function CampaignPageClient({
   const [nycNeighborhoodsVisible, setNycNeighborhoodsVisible] = useState(false);
   const [openPanel, setOpenPanel] = useState<"leaderboard" | "activity" | "mine" | "stats" | null>(null);
   const [activityItems, setActivityItems] = useState<ActivityItem[]>(activity);
+  const activityLocations = useActivityLocations(
+    openPanel === "activity" || openPanel === "mine" ? activityItems.map((a) => a.id) : [],
+  );
+  const [focusActivity, setFocusActivity] = useState<ActivityFocus | null>(null);
+
+  // Deep link from a profile's activity list (?activity= or ?report=).
+  useEffect(() => {
+    if (!focusActivityId && !focusReportId) return;
+    let cancelled = false;
+    fetchActivityLocations(focusActivityId ? [focusActivityId] : [], focusReportId ? [focusReportId] : [])
+      .then(([activity]) => {
+        if (!cancelled && activity) setFocusActivity({ ...activity, key: Date.now() });
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [focusActivityId, focusReportId]);
   const [pendingDeleteContributionId, setPendingDeleteContributionId] = useState<string | null>(null);
   const [deletingContributionId, setDeletingContributionId] = useState<string | null>(null);
   const [localProblemReports, setLocalProblemReports] = useState<ProblemReports | null | undefined>(problemReports);
@@ -1400,6 +1448,13 @@ export default function CampaignPageClient({
     }
   };
 
+  const showActivityOnMap = (activity: ActivityLocation) => {
+    const desktop = window.matchMedia("(min-width: 640px)").matches;
+    // Phones: the sheet covers the map. Desktop: keep the panel, nudge the point clear of it.
+    if (!desktop) setOpenPanel(null);
+    setFocusActivity({ ...activity, key: Date.now(), offsetX: desktop ? -160 : 0 });
+  };
+
   const handleContributionRemoved = (contributionId: string) => {
     setRemovedContribution({ id: contributionId, key: Date.now() });
     setActivityItems((prev) => prev.filter((a) => a.id !== contributionId));
@@ -1572,6 +1627,7 @@ export default function CampaignPageClient({
         userLocation={userLocation}
         focusCoords={focusCoords}
         focusEventId={focusEventId}
+        focusActivity={focusActivity}
         forceShowReportsSignal={showReportsSignal}
         forceZipStatsSignal={zipStatsSignal}
         activeStyle={activeMapStyle}
@@ -1630,6 +1686,8 @@ export default function CampaignPageClient({
               bagMetrics={bagMetrics}
               onDeleteContribution={(id) => setPendingDeleteContributionId(id)}
               deletingContributionId={deletingContributionId}
+              activityLocations={activityLocations}
+              onShowActivity={showActivityOnMap}
             />
           </div>
         </div>
@@ -1662,6 +1720,8 @@ export default function CampaignPageClient({
                 bagMetrics={bagMetrics}
                 onDeleteContribution={(id) => setPendingDeleteContributionId(id)}
                 deletingContributionId={deletingContributionId}
+                activityLocations={activityLocations}
+                onShowActivity={showActivityOnMap}
               />
             </div>
           )}

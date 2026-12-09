@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { ACTIVITY_FOCUS_ZOOM, useActivityLocations, type ActivityLocation } from "@/lib/activityLocations";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import ConfirmModal from "@/components/ui/ConfirmModal";
@@ -113,6 +114,22 @@ function TrashIcon() {
   );
 }
 
+function MapPinLink({ slug, spot }: { slug: string; spot: ActivityLocation }) {
+  const param = spot.kind === "report" ? "report" : "activity";
+  return (
+    <Link
+      href={`/campaigns/${slug}?lat=${spot.latitude}&lng=${spot.longitude}&zoom=${ACTIVITY_FOCUS_ZOOM}&${param}=${spot.id}`}
+      aria-label="Show on map"
+      title="Show on map"
+      className="w-7 h-7 flex items-center justify-center rounded-full text-zinc-500 border border-transparent hover:text-sky-400 hover:bg-sky-950/30 hover:border-sky-900/60 active:text-sky-400 active:bg-sky-950/30 active:border-sky-900/60 transition-colors duration-150 touch-manipulation"
+    >
+      <svg className="w-3.5 h-3.5" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+        <path d="M8 0a5.5 5.5 0 0 0-5.5 5.5c0 3.9 4.6 9.6 4.8 9.9a.9.9 0 0 0 1.4 0c.2-.3 4.8-6 4.8-9.9A5.5 5.5 0 0 0 8 0Zm0 7.5a2 2 0 1 1 0-4 2 2 0 0 1 0 4Z" />
+      </svg>
+    </Link>
+  );
+}
+
 export default function UserActivityList({
   initialContribs,
   initialReports = [],
@@ -141,6 +158,10 @@ export default function UserActivityList({
   const [loadingMore, setLoadingMore] = useState(false);
 
   const hasMore = hasMoreContribs || hasMoreReports;
+  const locations = useActivityLocations(
+    contribs.map((c) => c.id),
+    reports.map((r) => r.id),
+  );
 
   const handleLoadMore = async () => {
     setLoadingMore(true);
@@ -283,6 +304,7 @@ export default function UserActivityList({
     <ul className="divide-y divide-zinc-800/60">
       {items.map((item) => {
         const campaign = item.campaign_id ? campaignsById.get(item.campaign_id) : null;
+        const spot = locations.get(item.id);
 
         if (item.kind === "report") {
           return (
@@ -316,6 +338,7 @@ export default function UserActivityList({
               </div>
               <div className="flex items-center gap-2 shrink-0 mt-0.5">
                 <span className="text-xs text-zinc-600">{timeAgo(item.timestamp)}</span>
+                {spot && campaign && <MapPinLink slug={campaign.slug} spot={spot} />}
                 {isOwn && (
                   <button
                     onClick={() => setPendingDelete({ kind: "report", id: item.id })}
@@ -352,7 +375,7 @@ export default function UserActivityList({
                     ({(item.small_bags ?? 0) + (item.large_bags ?? 0)} bag
                     {(item.small_bags ?? 0) + (item.large_bags ?? 0) !== 1 ? "s" : ""}
                     {(item.small_bags ?? 0) > 0 && (item.large_bags ?? 0) > 0 && (
-                      <> &mdash; {item.small_bags} small, {item.large_bags} large</>
+                      <>: {item.small_bags} small, {item.large_bags} large</>
                     )}
                     )
                   </span>
@@ -387,6 +410,7 @@ export default function UserActivityList({
             </div>
             <div className="flex items-center gap-2 shrink-0 mt-0.5">
               <span className="text-xs text-zinc-600">{timeAgo(item.timestamp)}</span>
+              {spot && campaign && <MapPinLink slug={campaign.slug} spot={spot} />}
               {isOwn && (
                 <button
                   onClick={() => setPendingDelete({ kind: "contribution", id: item.id })}

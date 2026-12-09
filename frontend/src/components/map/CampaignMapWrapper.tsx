@@ -6,6 +6,7 @@ import type { ProblemReportMapData, ProblemReports } from "@/app/campaigns/[slug
 import type { MapBusiness, MapCleanupEvent } from "./CampaignMap";
 import type { SelectedArea } from "@/app/admin/EventAreaMapPicker";
 import type { CampaignCleanupRoute } from "@/lib/cleanupRoutes";
+import type { ActivityFocus } from "@/lib/activityLocations";
 
 type Campaign = Database["public"]["Tables"]["campaigns"]["Row"];
 type TerritoryClaim = Database["public"]["Tables"]["territory_claims"]["Row"];
@@ -58,6 +59,7 @@ interface Props {
   liveTrackingCoords?: [number, number][] | null;
   userId?: string | null;
   forceShowReportsSignal?: number;
+  focusActivity?: ActivityFocus | null;
   forceZipStatsSignal?: number;
 }
 

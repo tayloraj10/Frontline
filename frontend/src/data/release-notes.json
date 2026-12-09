@@ -3,7 +3,9 @@
     "New \"What's new\" in your profile menu shows what changed in each release, with a dot when there is something you have not seen.",
     "Cleanup event organizers now get a heads up when an event time looks off, such as an AM/PM mix-up or a 12 hour cleanup, both while creating it and on the event page.",
     "The app header now shows the Frontline logo.",
-    "Fixed map buttons and panels overlapping on some screen sizes, and made the stats panel close button easy to see and click."
+    "Fixed map buttons and panels overlapping on some screen sizes, and made the stats panel close button easy to see and click.",
+    "Tap an activity in the map panels to jump to it on the map. Profiles have a new map pin button on recent activity.",
+    "The hotspots list now closes when you tap Fly to, so you can see the map."
   ],
   "releases": [
     {

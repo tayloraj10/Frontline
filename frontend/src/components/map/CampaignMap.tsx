@@ -1,6 +1,14 @@
 "use client";
 
 import InlineTip from "@/components/walkthrough/InlineTip";
+import {
+  ACTIVITY_FOCUS_ZOOM,
+  MAP_ROW_CLASS,
+  mapRowProps,
+  useActivityLocations,
+  type ActivityFocus,
+  type ActivityLocation,
+} from "@/lib/activityLocations";
 import Avatar from "@/components/ui/Avatar";
 import { useEffect, useRef, useCallback, useState, useMemo } from "react";
 import { useRouter } from "@/lib/useProgressRouter";
@@ -507,6 +515,7 @@ interface Props {
   onGeolocateTrigger?: (trigger: () => boolean) => void;
   /** Bump to turn the reports layer on. */
   forceShowReportsSignal?: number;
+  focusActivity?: ActivityFocus | null;
   forceZipStatsSignal?: number;
   nycNeighborhoodsVisible?: boolean;
 }
@@ -1000,6 +1009,7 @@ function addPhotoMarker(
 const GROUP_PALETTE = ["#10b981", "#3b82f6", "#f59e0b", "#ec4899", "#8b5cf6"];
 
 type ContribRow = {
+  id: string;
   value: number | null;
   submitted_at: string | null;
   group_id: string | null;
@@ -1011,6 +1021,7 @@ type ContribRow = {
 };
 
 type StatsDisplayRow = {
+  id?: string;
   name: string;
   username: string | null;
   avatarUrl: string | null;
@@ -1030,6 +1041,110 @@ type SelectablePhoto = {
   gallery?: { url: string; contentId: string }[];
   galleryIndex?: number;
 };
+
+type ContributionPopupProps = {
+  value?: number | null;
+  submitted_at?: string | null;
+  cleanup_event_id?: string | null;
+  contributor_name?: string | null;
+  photo_url?: string | null;
+  id?: string;
+};
+
+type PopupRef = { current: maplibregl.Popup | null };
+
+function openContributionPopup(
+  m: maplibregl.Map,
+  coords: [number, number],
+  props: ContributionPopupProps,
+  popupRef: PopupRef,
+  onPhotoSelect: (photo: SelectablePhoto) => void,
+) {
+  popupRef.current?.remove();
+  const box = document.createElement("div");
+  box.style.cssText = "font-family:inherit;font-size:12px;";
+
+  if (props.cleanup_event_id) {
+    box.innerHTML =
+      `<div style="color:#e4e4e7;font-weight:600;margin-bottom:4px;">Logged for a group event</div>` +
+      `<a href="/cleanup-events/${props.cleanup_event_id}" style="color:#38bdf8;text-decoration:underline;">View event page ↗</a>`;
+  } else {
+    const date = props.submitted_at
+      ? new Date(props.submitted_at).toLocaleDateString("en-US", { month: "short", day: "numeric" })
+      : "";
+    const displayValue = props.value ?? 1;
+    box.innerHTML =
+      `<div>` +
+      `<span style="font-size:13px">🗑️</span>` +
+      `<span style="font-weight:600;font-size:12px;color:#f4f4f5;margin-left:6px">${displayValue} pt${displayValue !== 1 ? "s" : ""}</span>` +
+      (date ? `<span style="color:#71717a;font-size:11px;margin-left:6px">${date}</span>` : "") +
+      `</div>`;
+    // textContent, not innerHTML: display names are user input.
+    const by = document.createElement("div");
+    by.style.cssText = "color:#a1a1aa;font-size:11px;margin-top:2px";
+    by.textContent = `by ${props.contributor_name || "Anonymous"}`;
+    box.appendChild(by);
+  }
+
+  // Tappable thumbnail that opens the shared photo lightbox (same one the photo markers use).
+  if (props.photo_url) {
+    const url = props.photo_url;
+    const contentId = props.id;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.setAttribute("aria-label", "Enlarge photo");
+    btn.style.cssText =
+      "display:block;width:100%;margin-top:6px;padding:0;border:0;background:none;cursor:zoom-in;position:relative;touch-action:manipulation;";
+    const img = document.createElement("img");
+    img.src = url;
+    img.alt = "Cleanup photo";
+    img.loading = "lazy";
+    img.style.cssText = "display:block;width:100%;height:110px;object-fit:cover;border-radius:8px;";
+    const hint = document.createElement("span");
+    hint.textContent = "Tap to enlarge";
+    hint.style.cssText =
+      "position:absolute;right:4px;bottom:4px;padding:1px 6px;border-radius:999px;background:rgba(0,0,0,0.65);color:#f4f4f5;font-size:10px;";
+    btn.append(img, hint);
+    btn.onclick = () => {
+      popupRef.current?.remove();
+      onPhotoSelect(contentId ? { url, contentType: "contribution_photo", contentId } : { url });
+    };
+    box.appendChild(btn);
+  }
+
+  popupRef.current = new maplibregl.Popup({
+    closeButton: true,
+    closeOnClick: true,
+    maxWidth: props.cleanup_event_id ? "220px" : "200px",
+  })
+    .setLngLat(coords)
+    .setDOMContent(box)
+    .addTo(m);
+}
+
+// Fly to an activity item and open its popup. Built from the looked-up location rather than
+// the map's own features, which only hold the most recent contributions.
+function showActivity(
+  m: maplibregl.Map,
+  activity: ActivityLocation & { offsetX?: number },
+  popupRef: PopupRef,
+  onPhotoSelect: (photo: SelectablePhoto) => void,
+) {
+  const coords: [number, number] = [activity.longitude, activity.latitude];
+  m.flyTo({ center: coords, zoom: ACTIVITY_FOCUS_ZOOM, offset: [activity.offsetX ?? 0, 0], duration: 900 });
+  if (activity.kind === "contribution") {
+    openContributionPopup(m, coords, activity, popupRef, onPhotoSelect);
+    return;
+  }
+  popupRef.current?.remove();
+  const box = document.createElement("div");
+  box.style.cssText = "font-family:inherit;font-size:12px;color:#f4f4f5;font-weight:600;";
+  box.textContent = "Trash report";
+  popupRef.current = new maplibregl.Popup({ closeButton: true, closeOnClick: true, maxWidth: "200px" })
+    .setLngLat(coords)
+    .setDOMContent(box)
+    .addTo(m);
+}
 
 type CleanupPhoto = { url: string; cleanupId: string };
 
@@ -1080,6 +1195,7 @@ function TerritoryPanel({
   reportPhotos,
   onClose,
   onPhotoSelect,
+  onShowActivity,
   variant = "territory",
   campaignId,
 }: {
@@ -1093,6 +1209,7 @@ function TerritoryPanel({
   reportPhotos: string[];
   onClose: () => void;
   onPhotoSelect: (photo: SelectablePhoto) => void;
+  onShowActivity: (activity: ActivityLocation) => void;
   variant?: "territory" | "stats";
   campaignId?: string;
 }) {
@@ -1105,6 +1222,9 @@ function TerritoryPanel({
   const [statsRecent, setStatsRecent] = useState<StatsDisplayRow[]>([]);
   const [statsReportCount, setStatsReportCount] = useState(0);
   const [statsTotalReportCount, setStatsTotalReportCount] = useState(0);
+  const activityLocations = useActivityLocations(
+    variant === "stats" ? statsRecent.slice(0, 7).map((r) => r.id) : contribs.slice(0, 7).map((c) => c.id),
+  );
   const { values: pointValues, loading: pointValuesLoading } = useGameSettings([
     "small_bag_value",
     "large_bag_value",
@@ -1130,6 +1250,7 @@ function TerritoryPanel({
           );
           setStatsRecent(
             (data.recent_contributions ?? []).map((r: {
+              id?: string;
               value: number | null;
               submitted_at: string | null;
               group_name: string | null;
@@ -1141,6 +1262,7 @@ function TerritoryPanel({
               small_bags: number;
               large_bags: number;
             }) => ({
+              id: r.id,
               name: r.contributor_name,
               username: r.contributor_username,
               avatarUrl: r.contributor_avatar_url,
@@ -1170,7 +1292,7 @@ function TerritoryPanel({
 
       let contribsQuery = supabase
         .from("contributions")
-        .select("value, submitted_at, group_id, user_id, cleanup_id, groups(name, slug, image_url), cleanups!cleanup_id(metrics_small_bags, metrics_large_bags)")
+        .select("id, value, submitted_at, group_id, user_id, cleanup_id, groups(name, slug, image_url), cleanups!cleanup_id(metrics_small_bags, metrics_large_bags)")
         .eq("geo_unit_id", geoUnitId)
         .order("submitted_at", { ascending: false })
         .limit(20);
@@ -1482,8 +1604,13 @@ function TerritoryPanel({
               ) : (
                 <div className="divide-y divide-zinc-800">
                   {statsRecent.slice(0, 7).map((r, i) => {
+                    const spot = r.id ? activityLocations.get(r.id) : undefined;
                     return (
-                      <div key={i} className="flex min-w-0 items-start gap-3 py-2.5">
+                      <div
+                        key={r.id ?? i}
+                        className={`flex min-w-0 items-start gap-3 py-2.5 ${spot ? MAP_ROW_CLASS : ""}`}
+                        {...(spot ? mapRowProps(() => onShowActivity(spot)) : {})}
+                      >
                       <Avatar avatarUrl={r.avatarUrl} name={r.name} username={r.username} size="sm" />
                       <div className="min-w-0 flex-1">
                         <div className="flex items-start justify-between gap-2">
@@ -1511,8 +1638,13 @@ function TerritoryPanel({
                   const groupName = c.groups?.name;
                   const small = c.cleanups?.metrics_small_bags ?? 0;
                   const large = c.cleanups?.metrics_large_bags ?? 0;
+                  const spot = activityLocations.get(c.id);
                   return (
-                    <div key={i} className="flex min-w-0 items-start gap-3 py-2.5">
+                    <div
+                      key={c.id}
+                      className={`flex min-w-0 items-start gap-3 py-2.5 ${spot ? MAP_ROW_CLASS : ""}`}
+                      {...(spot ? mapRowProps(() => onShowActivity(spot)) : {})}
+                    >
                       <Avatar avatarUrl={c.profiles?.avatar_url} name={name} username={c.profiles?.username} size="sm" />
                       <div className="min-w-0 flex-1">
                         <div className="flex items-start justify-between gap-2">
@@ -2010,6 +2142,7 @@ export default function CampaignMap({
   onUserLocationError,
   onGeolocateTrigger,
   forceShowReportsSignal = 0,
+  focusActivity,
   forceZipStatsSignal = 0,
   nycNeighborhoodsVisible = false,
 }: Props) {
@@ -2081,6 +2214,13 @@ export default function CampaignMap({
   if (forceShowReportsSignal !== seenReportsSignal) {
     setSeenReportsSignal(forceShowReportsSignal);
     if (forceShowReportsSignal) setShowReports(true);
+  }
+  // Showing an activity item turns its layer on so there is a dot under the popup.
+  const [seenActivityKey, setSeenActivityKey] = useState(0);
+  if (focusActivity && focusActivity.key !== seenActivityKey) {
+    setSeenActivityKey(focusActivity.key);
+    if (focusActivity.kind === "report") setShowReports(true);
+    else setShowCleanupDots(true);
   }
   const [showHotspots, setShowHotspots] = useState(() => storedToggle("showHotspots"));
   const [showEventRadius, setShowEventRadius] = useState(() => storedToggle("showEventRadius"));
@@ -4829,70 +4969,10 @@ export default function CampaignMap({
           id?: string;
         };
         if (!map.current) return;
-        contributionPopupRef.current?.remove();
         const coords = (e.features[0].geometry as GeoJSON.Point).coordinates.slice() as [number, number];
-        // Tappable thumbnail that opens the shared photo lightbox (same one the photo markers use).
-        const buildPhotoThumb = (): HTMLElement | null => {
-          if (!props.photo_url) return null;
-          const url = props.photo_url;
-          const contentId = props.id;
-          const btn = document.createElement("button");
-          btn.type = "button";
-          btn.setAttribute("aria-label", "Enlarge photo");
-          btn.style.cssText =
-            "display:block;width:100%;margin-top:6px;padding:0;border:0;background:none;cursor:zoom-in;position:relative;touch-action:manipulation;";
-          const img = document.createElement("img");
-          img.src = url;
-          img.alt = "Cleanup photo";
-          img.loading = "lazy";
-          img.style.cssText = "display:block;width:100%;height:110px;object-fit:cover;border-radius:8px;";
-          const hint = document.createElement("span");
-          hint.textContent = "Tap to enlarge";
-          hint.style.cssText =
-            "position:absolute;right:4px;bottom:4px;padding:1px 6px;border-radius:999px;background:rgba(0,0,0,0.65);color:#f4f4f5;font-size:10px;";
-          btn.append(img, hint);
-          btn.onclick = () => {
-            contributionPopupRef.current?.remove();
-            setSelectedPhoto(contentId ? { url, contentType: "contribution_photo", contentId } : { url });
-          };
-          return btn;
-        };
-        if (props.cleanup_event_id) {
-          const box = document.createElement("div");
-          box.style.cssText = "font-family:inherit;font-size:12px;";
-          box.innerHTML =
-            `<div style="color:#e4e4e7;font-weight:600;margin-bottom:4px;">Logged for a group event</div>` +
-            `<a href="/cleanup-events/${props.cleanup_event_id}" style="color:#38bdf8;text-decoration:underline;">View event page ↗</a>`;
-          const thumb = buildPhotoThumb();
-          if (thumb) box.appendChild(thumb);
-          contributionPopupRef.current = new maplibregl.Popup({ closeButton: true, closeOnClick: true, maxWidth: "220px" })
-            .setLngLat(coords)
-            .setDOMContent(box)
-            .addTo(map.current);
-          return;
-        }
-        // Desktop already gets a hover tooltip, so only open a popup there when there is a photo to show.
-        if (!isTouchViewport() && !props.photo_url) return;
-        const date = props.submitted_at
-          ? new Date(props.submitted_at).toLocaleDateString("en-US", { month: "short", day: "numeric" })
-          : "";
-        const name = props.contributor_name || "Anonymous";
-        const displayValue = props.value ?? 1;
-        const box = document.createElement("div");
-        box.style.cssText = "font-family:inherit;font-size:12px;";
-        box.innerHTML =
-          `<div>` +
-          `<span style="font-size:13px">🗑️</span>` +
-          `<span style="font-weight:600;font-size:12px;color:#f4f4f5;margin-left:6px">${displayValue} pt${displayValue !== 1 ? "s" : ""}</span>` +
-          (date ? `<span style="color:#71717a;font-size:11px;margin-left:6px">${date}</span>` : "") +
-          `</div>` +
-          `<div style="color:#a1a1aa;font-size:11px;margin-top:2px">by ${name}</div>`;
-        const thumb = buildPhotoThumb();
-        if (thumb) box.appendChild(thumb);
-        contributionPopupRef.current = new maplibregl.Popup({ closeButton: true, closeOnClick: true, maxWidth: "200px" })
-          .setLngLat(coords)
-          .setDOMContent(box)
-          .addTo(map.current);
+        // Desktop already gets a hover tooltip, so only open a popup there when there is more to show.
+        if (!props.cleanup_event_id && !props.photo_url && !isTouchViewport()) return;
+        openContributionPopup(map.current, coords, props, contributionPopupRef, setSelectedPhoto);
       });
 
       map.current.on("mouseenter", "report-dots-hit", () => {
@@ -5475,6 +5555,20 @@ export default function CampaignMap({
     }
   }, [focusCoords]);
 
+  useEffect(() => {
+    const m = map.current;
+    if (!focusActivity || !m) return;
+    const show = () => showActivity(m, focusActivity, contributionPopupRef, setSelectedPhoto);
+    if (mapReadyRef.current) {
+      show();
+      return;
+    }
+    m.once("load", show);
+    return () => {
+      m.off("load", show);
+    };
+  }, [focusActivity]);
+
   // Open the card for a deep-linked group event or hotspot once its data is present.
   // Runs once per id so closing the card doesn't immediately reopen it.
   const openedFocusEventRef = useRef<string | null>(null);
@@ -6025,6 +6119,13 @@ export default function CampaignMap({
             reportPhotos={selectedZip.variant === "stats" ? [] : (liveReports?.reports ?? []).filter(r => r.geo_unit_id === selectedZip.geoUnitId && r.photo_url).map(r => r.photo_url!)}
             onClose={() => setSelectedZip(null)}
             onPhotoSelect={setSelectedPhoto}
+            onShowActivity={(activity) => {
+              if (!map.current) return;
+              setShowCleanupDots(true);
+              // On phones the area panel covers the map, so get it out of the way.
+              if (window.matchMedia("(max-width: 639px)").matches) setSelectedZip(null);
+              showActivity(map.current, activity, contributionPopupRef, setSelectedPhoto);
+            }}
           />
         )
       )}
@@ -6246,6 +6347,7 @@ export default function CampaignMap({
                     onClick={() => {
                       if (centroid && map.current) {
                         map.current.flyTo({ center: [centroid.lng, centroid.lat], zoom: 13, duration: 800 });
+                        setEventsExpanded(false);
                       }
                     }}
                     className={`relative flex shrink-0 items-center gap-3 p-3.5 bg-zinc-900 border border-zinc-800 rounded-2xl transition-[background-color,transform] duration-150${centroid ? " cursor-pointer hover:bg-zinc-800 active:scale-[0.97] touch-manipulation" : ""}`}

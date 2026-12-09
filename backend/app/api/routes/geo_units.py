@@ -145,7 +145,7 @@ async def get_geo_unit_stats(
     recent = (
         await db.execute(
             text("""
-                SELECT c.value, c.submitted_at, c.group_id, c.user_id,
+                SELECT c.id, c.value, c.submitted_at, c.group_id, c.user_id,
                        g.name AS group_name, g.slug AS group_slug, g.image_url AS group_image_url,
                        p.display_name, p.username, p.avatar_url,
                        cl.metrics_small_bags, cl.metrics_large_bags, cl.metrics_detail
@@ -208,6 +208,7 @@ async def get_geo_unit_stats(
         "cleanup_photos": cleanup_photos[:10],
         "recent_contributions": [
             {
+                "id": str(r.id),
                 "value": r.value,
                 "submitted_at": r.submitted_at.isoformat() if r.submitted_at else None,
                 "group_name": r.group_name,

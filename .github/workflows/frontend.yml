@@ -27,6 +27,9 @@ jobs:
       # Local file: dependency whose types come from its dist/ folder (npm run build does this via prebuild).
       - name: Build local geolocation plugin
         run: npm run build --prefix packages/capacitor-background-geolocation-frontline
+      # next-env.d.ts is gitignored; without it tsc can't resolve image imports.
+      - name: Generate Next.js types
+        run: npx next typegen
       - name: Type check
         run: npx tsc --noEmit
       # Lints only the files this PR changes, so old errors elsewhere don't block it.
