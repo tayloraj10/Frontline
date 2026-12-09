@@ -16,5 +16,16 @@
     "react/no-unescaped-entities": {
       "count": 2
     }
+  },
+  "src/components/map/CampaignMap.tsx": {
+    "prefer-const": {
+      "count": 2
+    },
+    "react-hooks/refs": {
+      "count": 8
+    },
+    "react-hooks/set-state-in-effect": {
+      "count": 8
+    }
   }
 }

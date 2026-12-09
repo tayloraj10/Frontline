@@ -251,6 +251,91 @@ async def get_first_action_bonus_eligibility(
     }
 
 
+def _parse_uuid_list(raw: str, limit: int = 100) -> list[str]:
+    ids = []
+    for part in raw.split(",")[:limit]:
+        try:
+            ids.append(str(UUID(part.strip())))
+        except ValueError:
+            continue
+    return ids
+
+
+@router.get("/activity-locations")
+async def get_activity_locations(ids: str = "", report_ids: str = "", db: AsyncSession = Depends(get_db)):
+    """Map positions for activity cards. Items without any known location are omitted."""
+    items = []
+
+    contribution_ids = _parse_uuid_list(ids)
+    if contribution_ids:
+        rows = (
+            await db.execute(
+                text("""
+                    SELECT c.id, c.value, c.submitted_at, c.photo_url, c.cleanup_event_id,
+                           COALESCE(p.display_name, p.username) AS contributor_name,
+                           ST_Y(spot.point) AS latitude, ST_X(spot.point) AS longitude
+                    FROM contributions c
+                    LEFT JOIN cleanups cl ON cl.id = c.cleanup_id
+                    LEFT JOIN cleanups ev ON ev.id = c.cleanup_event_id
+                    LEFT JOIN profiles p ON p.id = c.user_id
+                    CROSS JOIN LATERAL (
+                        SELECT COALESCE(
+                            c.location::geometry,
+                            cl.location::geometry,
+                            ST_LineInterpolatePoint(cl.route::geometry, 0.5),
+                            ev.location::geometry,
+                            ST_LineInterpolatePoint(ev.route::geometry, 0.5)
+                        ) AS point
+                    ) spot
+                    WHERE c.id = ANY(CAST(:ids AS uuid[])) AND spot.point IS NOT NULL
+                """),
+                {"ids": contribution_ids},
+            )
+        ).fetchall()
+        items += [
+            {
+                "id": str(r.id),
+                "kind": "contribution",
+                "latitude": r.latitude,
+                "longitude": r.longitude,
+                "submitted_at": r.submitted_at.isoformat() if r.submitted_at else None,
+                "photo_url": r.photo_url,
+                "value": r.value,
+                "cleanup_event_id": str(r.cleanup_event_id) if r.cleanup_event_id else None,
+                "contributor_name": r.contributor_name,
+            }
+            for r in rows
+        ]
+
+    problem_ids = _parse_uuid_list(report_ids)
+    if problem_ids:
+        rows = (
+            await db.execute(
+                text("""
+                    SELECT id, severity, reported_at, image_urls,
+                           ST_Y(location::geometry) AS latitude, ST_X(location::geometry) AS longitude
+                    FROM problem_reports
+                    WHERE id = ANY(CAST(:ids AS uuid[]))
+                """),
+                {"ids": problem_ids},
+            )
+        ).fetchall()
+        items += [
+            {
+                "id": str(r.id),
+                "kind": "report",
+                "latitude": r.latitude,
+                "longitude": r.longitude,
+                "submitted_at": r.reported_at.isoformat() if r.reported_at else None,
+                "photo_url": r.image_urls[0] if r.image_urls else None,
+                "severity": r.severity,
+            }
+            for r in rows
+        ]
+
+    return {"items": items}
+
+
 @router.post("/submit")
 async def submit_contribution(
     payload: ContributionRequest,
