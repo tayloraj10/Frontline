@@ -1,4 +1,9 @@
 {
+  "src/app/campaigns/[slug]/CampaignPageClient.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 2
+    }
+  },
   "src/components/cleanups/CleanupEventDetail.tsx": {
     "react-hooks/set-state-in-effect": {
       "count": 2

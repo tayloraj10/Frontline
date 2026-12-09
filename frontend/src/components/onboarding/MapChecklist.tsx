@@ -73,7 +73,7 @@ export default function MapChecklist({ onAction, showClaimHint, refreshKey }: Pr
     <>
       {!walkthroughOpen && !hidden && (
         <div
-          className={`pointer-events-none absolute left-0 top-40 flex items-start sm:top-[calc(var(--map-top,0px)+7rem)] ${
+          className={`pointer-events-none absolute left-0 top-40 flex items-start sm:top-[calc(var(--map-top,0px)+8rem)] ${
             open ? "z-40" : "z-10"
           }`}
           onKeyDown={(e) => e.key === "Escape" && setOpen(false)}
