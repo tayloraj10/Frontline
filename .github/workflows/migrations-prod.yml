@@ -1,8 +1,8 @@
 name: Prod migrations
 
 # Runs after a PR that touches supabase/migrations is merged to master (a push to master),
-# or by hand from the Actions tab. The job waits in the "production" environment, so
-# GitHub asks for your approval before it gets the database secret.
+# or by hand from the Actions tab. The job runs in the "production" environment, which holds
+# the database secret. It has no required reviewer, so it runs without an approval step.
 # Secret needed, on the "production" environment: SUPABASE_DB_URL (session pooler URL).
 on:
   push:
