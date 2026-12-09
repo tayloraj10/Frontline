@@ -16,6 +16,7 @@ import { refreshUserPoints } from "@/lib/userPoints";
 import { formatPoints } from "@/lib/formatPoints";
 import { uploadToR2 } from "@/lib/uploadToR2";
 import { createCleanupEvent, updateCleanupEvent } from "@/lib/cleanupEvents";
+import { EventTimeFormWarnings } from "@/components/cleanups/EventTimeWarning";
 import { getIntersectingGeoUnits, type IntersectingGeoUnit, type RouteLineString, type RoutePhoto } from "@/lib/cleanupRoutes";
 import { PhotoCaptureInput } from "@/components/contributions/photoCapture";
 import { useRouteTracking, type CapturedRoutePhoto, type RouteTrackingSession } from "@/lib/useRouteTracking";
@@ -3522,6 +3523,8 @@ function HostEventModal({
           </p>
         )}
       </div>
+
+      <EventTimeFormWarnings start={scheduledStart} end={scheduledEnd} flagPast flagOddMinutes />
 
       <div>
         <div className="flex items-center justify-between gap-2 mb-1.5">
