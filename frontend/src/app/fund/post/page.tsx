@@ -31,7 +31,16 @@ export default async function PostJobPage({ searchParams }: { searchParams: Prom
         <AddCardPrompt returnPath={returnPath} />
       ) : (
       <>
-      {card.has_card && <CardOnFile card={card} returnPath={returnPath} className="mb-4" />}
+      {card.has_card ? (
+        <CardOnFile card={card} returnPath={returnPath} className="mb-4" />
+      ) : (
+        // Money admins can post without a card, but only on the Frontline balance, so say so before they start.
+        <AddCardPrompt
+          returnPath={returnPath}
+          note="Without a card, you can only post by choosing the Frontline balance on the last step."
+          className="mb-4"
+        />
+      )}
       <JobForm
         cleaner={cleaner ? { user_id: cleaner.user_id, username: cleaner.username, rate_type: cleaner.rate_type, rate_cents: cleaner.rate_cents } : undefined}
         services={cleaner ? cleaner.services : me.job_types}

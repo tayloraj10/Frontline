@@ -7,11 +7,10 @@ import { Card } from "@/components/ui/Card";
 import { Field, TextInput } from "@/components/ui/fields";
 import { mk } from "@/lib/marketplace";
 
-type Agreement = { id: string; kind: string; version: number; title: string; body: string };
+type Agreement = { id: string; kind: string; version: number; title: string; body: string; updated?: boolean };
 
 /**
- * Click-through agreement: read to the end, type the legal name, tick the boxes. Cleaners also
- * confirm they are 18+. Acceptance is stored server-side per version with a timestamp.
+ * Click-through agreement: read to the end, type the legal name, confirm 18+. Acceptance is stored server-side per version with a timestamp.
  */
 export default function AgreementAccept({
   kind,
@@ -23,7 +22,7 @@ export default function AgreementAccept({
   kind: "cleaner" | "customer" | "beta";
   onAccepted: () => void;
   /** Pass both to use an agreement that is not served by the marketplace API. */
-  agreement?: Pick<Agreement, "version" | "title" | "body">;
+  agreement?: Pick<Agreement, "version" | "title" | "body" | "updated">;
   submit?: (body: { legal_name: string; is_adult: boolean; app_version: string }) => Promise<void>;
   /** Stretch to the parent's height and let the agreement text take the leftover space. */
   fill?: boolean;
@@ -72,11 +71,14 @@ export default function AgreementAccept({
   if (loadError) return <p className="text-sm text-red-400">{loadError}</p>;
   if (!agreement) return <p className="text-sm text-zinc-500">Loading agreement...</p>;
 
-  const ready = readToEnd && agree && name.trim().length >= 3 && (kind === "customer" || adult);
+  const ready = readToEnd && agree && name.trim().length >= 3 && adult;
 
   return (
     <Card className={fill ? "flex flex-1 flex-col gap-3" : "space-y-4"}>
       <h2 className="font-display text-lg font-extrabold text-zinc-100">{agreement.title}</h2>
+      {agreement.updated && (
+        <p className="text-sm font-semibold text-sky-300">We have updated this agreement since you last signed.</p>
+      )}
       <Button variant="secondary" className="w-full" onClick={() => setFullScreen(true)}>
         Read full screen
       </Button>
@@ -102,18 +104,16 @@ export default function AgreementAccept({
         />
         <span>I have read and agree to this agreement.</span>
       </label>
-      {kind !== "customer" && (
-        <label className="flex items-start gap-3 text-sm text-zinc-200">
-          <input
-            type="checkbox"
-            className="mt-1 h-5 w-5 shrink-0 accent-emerald-400"
-            checked={adult}
-            disabled={!readToEnd}
-            onChange={(e) => setAdult(e.target.checked)}
-          />
-          <span>I am at least 18 years old.</span>
-        </label>
-      )}
+      <label className="flex items-start gap-3 text-sm text-zinc-200">
+        <input
+          type="checkbox"
+          className="mt-1 h-5 w-5 shrink-0 accent-emerald-400"
+          checked={adult}
+          disabled={!readToEnd}
+          onChange={(e) => setAdult(e.target.checked)}
+        />
+        <span>I am at least 18 years old.</span>
+      </label>
       <Field label="Full legal name" hint="Typing your name is your signature.">
         <TextInput value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" placeholder="First Last" />
       </Field>

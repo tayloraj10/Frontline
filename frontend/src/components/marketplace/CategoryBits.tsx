@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { createElement, useState } from "react";
 import { createPortal } from "react-dom";
 import { Info, Store, TriangleAlert, X } from "lucide-react";
 import { JOB_SIZES, jobSize } from "@/lib/jobSizes";
@@ -10,7 +10,6 @@ import { categoryColor, categoryIcon, prettyKey, useCategories, type JobCategory
 export function CategoryChip({ type, compact = false, className = "" }: { type: string; compact?: boolean; className?: string }) {
   const { get, label } = useCategories();
   const cat = get(type);
-  const Icon = categoryIcon(cat?.icon);
   const text = label(type) || prettyKey(type);
   const color = categoryColor(cat?.color);
   return (
@@ -18,7 +17,7 @@ export function CategoryChip({ type, compact = false, className = "" }: { type: 
       className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-semibold ${color.chip} ${className}`}
       title={text}
     >
-      <Icon className={`h-3.5 w-3.5 shrink-0 ${color.icon}`} aria-hidden="true" />
+      {createElement(categoryIcon(cat?.icon), { className: `h-3.5 w-3.5 shrink-0 ${color.icon}`, "aria-hidden": true })}
       {compact ? <span className="sr-only">{text}</span> : text}
       {cat?.hazard_risk && <TriangleAlert className="h-3.5 w-3.5 shrink-0 text-red-400" aria-label="Hazard risk" />}
     </span>
@@ -108,7 +107,6 @@ export function CategoryFacts({ cat, className = "" }: { cat: JobCategory; class
 }
 
 function CategorySheet({ cat, onClose }: { cat: JobCategory; onClose: () => void }) {
-  const Icon = categoryIcon(cat.icon);
   return createPortal(
     <div
       className="fixed inset-0 z-[70] flex items-end justify-center bg-black/70 backdrop-blur-sm sm:items-center sm:px-4"
@@ -123,7 +121,7 @@ function CategorySheet({ cat, onClose }: { cat: JobCategory; onClose: () => void
       >
         <div className="flex items-center justify-between gap-3">
           <h2 className="flex items-center gap-2 font-display text-lg font-extrabold text-zinc-100">
-            <Icon className="h-5 w-5 text-sky-400" aria-hidden="true" />
+            {createElement(categoryIcon(cat.icon), { className: "h-5 w-5 text-sky-400", "aria-hidden": true })}
             {cat.label}
           </h2>
           <button
@@ -150,14 +148,14 @@ function GuideSheet({ onClose }: { onClose: () => void }) {
       onClick={onClose}
       role="dialog"
       aria-modal="true"
-      aria-label="Job types"
+      aria-label="Job types and sizes"
     >
       <div
         className="flex max-h-[85vh] w-full flex-col rounded-t-3xl border border-zinc-700/60 bg-zinc-900 p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-2xl sm:max-w-md sm:rounded-3xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-3">
-          <h2 className="font-display text-lg font-extrabold text-zinc-100">What each job type covers</h2>
+          <h2 className="font-display text-lg font-extrabold text-zinc-100">Job types and sizes</h2>
           <button
             type="button"
             onClick={onClose}
@@ -202,7 +200,7 @@ function GuideSheet({ onClose }: { onClose: () => void }) {
 }
 
 /** One button that explains every job type at once, so nobody has to pick a type to learn what it means. */
-export function CategoryGuideButton({ className = "", label = "What do the job types mean?" }: { className?: string; label?: string }) {
+export function CategoryGuideButton({ className = "", label = "What do the job types and sizes mean?" }: { className?: string; label?: string }) {
   const [open, setOpen] = useState(false);
   return (
     <>

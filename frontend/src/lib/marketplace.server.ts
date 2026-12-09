@@ -67,7 +67,7 @@ export async function mkFetch<T>(
   _userId: string,
   _isAdmin: boolean,
   path: string,
-  init: { method?: string; body?: unknown } = {},
+  init: { method?: string; body?: unknown; clientIp?: string | null } = {},
 ): Promise<T> {
   const supabase = await createClient();
   const {
@@ -80,6 +80,8 @@ export async function mkFetch<T>(
     headers: {
       "Content-Type": "application/json",
       ...(session ? { Authorization: `Bearer ${session.access_token}` } : {}),
+      // The caller's address, for signature records. This request comes from the Next server, not their device.
+      ...(init.clientIp ? { "x-client-ip": init.clientIp } : {}),
     },
     body: init.body === undefined ? undefined : JSON.stringify(init.body),
     cache: "no-store",

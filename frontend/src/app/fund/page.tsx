@@ -4,6 +4,7 @@ import RewardsTabs from "@/components/RewardsTabs";
 import FundingGuideCard from "@/components/marketplace/FundingGuideCard";
 import PosterJobsCard from "@/components/marketplace/PosterJobsCard";
 import CardOnFile, { type CardStatus } from "@/components/marketplace/CardOnFile";
+import AddCardPrompt from "@/components/marketplace/AddCardPrompt";
 import type { Job, MoneySummary } from "@/lib/marketplace";
 import FlowGuide from "@/components/walkthrough/FlowGuide";
 import { PageHeader } from "@/components/ui/PageShell";
@@ -53,6 +54,7 @@ export default async function MarketplacePage() {
           <>
             <PosterJobsCard jobs={posted} spent={spent} />
             <CardOnFile card={card} returnPath="/fund" className="mb-4" />
+            {card.configured && !card.has_card && <AddCardPrompt returnPath="/fund" className="mb-4" />}
             <FundingGuideCard />
             {isAdmin && (
               <Link

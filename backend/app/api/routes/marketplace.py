@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.client_ip import signer_ip
 from app.core.rate_limit import limit_money, limit_writes
 from app.core.auth import CurrentUser, optional_user, require_service, require_user
 from app.db.database import get_db
@@ -57,7 +58,7 @@ def _wrap(exc: svc.MarketplaceError) -> HTTPException:
 @router.get("/agreements/{kind}")
 async def get_agreement(kind: Literal["cleaner", "customer"], a: Actor = Depends(actor), db: AsyncSession = Depends(get_db)):
     try:
-        return await svc.current_agreement(db, kind)
+        return await svc.agreement_for(db, a.user_id, kind)
     except svc.MarketplaceError as e:
         raise _wrap(e)
 
@@ -73,7 +74,7 @@ class AcceptAgreement(BaseModel):
 async def accept_agreement(
     body: AcceptAgreement, request: Request, a: Actor = Depends(actor), db: AsyncSession = Depends(get_db)
 ):
-    ip = request.headers.get("x-forwarded-for", request.client.host if request.client else None)
+    ip = signer_ip(request)
     try:
         return await svc.accept_agreement(db, a.user_id, body.kind, body.legal_name, body.is_adult, ip, body.app_version)
     except svc.MarketplaceError as e:
