@@ -22,6 +22,7 @@ from app.services.event_permissions import (
 from app.services.game_settings import get_game_settings
 from app.services import sponsored_cleanups
 from app.services import stripe_mode
+from app.services.beta_agreement import AGE_MESSAGE, needs_age_confirmation
 from app.services.beta_agreement import UNSIGNED_MESSAGE as BETA_UNSIGNED_MESSAGE
 from app.services.beta_agreement import needs_signature as needs_beta_signature
 
@@ -1002,6 +1003,8 @@ async def create_cleanup_event(payload: CreateCleanupEventRequest, db: AsyncSess
     if payload.sponsorship_id is not None:
         if await needs_beta_signature(db, payload.organizer_user_id):
             raise HTTPException(status_code=403, detail=BETA_UNSIGNED_MESSAGE)
+        if await needs_age_confirmation(db, payload.organizer_user_id):
+            raise HTTPException(status_code=403, detail=AGE_MESSAGE)
         try:
             await sponsored_cleanups.validate_event_pool(
                 db,

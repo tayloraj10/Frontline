@@ -25,7 +25,11 @@ async function handle(request: NextRequest, ctx: { params: Promise<{ path: strin
     body = await request.json().catch(() => ({}));
   }
   try {
-    const data = await mkFetch(access.user?.id ?? "", access.isAdmin, `${joined}${request.nextUrl.search}`, { method, body });
+    const data = await mkFetch(access.user?.id ?? "", access.isAdmin, `${joined}${request.nextUrl.search}`, {
+      method,
+      body,
+      clientIp: request.headers.get("x-forwarded-for"),
+    });
     return NextResponse.json(data);
   } catch (err) {
     return marketplaceError(err);

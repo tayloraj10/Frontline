@@ -4,6 +4,8 @@ Date: 2026-12-08. Status: draft for lawyer review. Not legal advice, not final w
 
 For everyone, once payments are fully live. Replaces the [beta agreement](beta-tester-waiver-2026-12-08.md).
 
+**Internal: the live cleaner agreement and customer terms (version 3) are still drafts awaiting lawyer review.** The draft labels were removed from the app (migration 180) without a new version. Before launch, publish a final version if the review changes anything.
+
 ---
 
 ## Frontline Payments and Paid Work Terms

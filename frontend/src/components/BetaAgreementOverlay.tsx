@@ -1,22 +1,60 @@
 "use client";
 
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import AgreementAccept from "@/components/marketplace/AgreementAccept";
-import { acceptBetaAgreement } from "@/app/beta-agreement/actions";
+import Button from "@/components/ui/Button";
+import { Card } from "@/components/ui/Card";
+import { acceptBetaAgreement, confirmAdult } from "@/app/beta-agreement/actions";
 
 const noSubscribe = () => () => {};
 
+function AgeConfirm({ onConfirmed }: { onConfirmed: () => void }) {
+  const [adult, setAdult] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function confirm() {
+    setBusy(true);
+    setError(null);
+    const result = await confirmAdult().catch(() => ({ error: "Something went wrong." }));
+    if (result.error) {
+      setError(result.error);
+      setBusy(false);
+    } else onConfirmed();
+  }
+
+  return (
+    <Card className="my-auto space-y-4">
+      <h2 className="font-display text-lg font-extrabold text-zinc-100">Confirm your age</h2>
+      <p className="text-sm text-zinc-400">You must be 18 or older to use anything that involves payments.</p>
+      <label className="flex items-start gap-3 text-sm text-zinc-200">
+        <input
+          type="checkbox"
+          className="mt-1 h-5 w-5 shrink-0 accent-emerald-400"
+          checked={adult}
+          onChange={(e) => setAdult(e.target.checked)}
+        />
+        <span>I am at least 18 years old.</span>
+      </label>
+      {error && <p className="text-sm text-red-400">{error}</p>}
+      <Button className="w-full" disabled={!adult} loading={busy} onClick={confirm}>
+        Continue
+      </Button>
+    </Card>
+  );
+}
+
 /**
  * Full-screen block over the money pages. Portaled to <body> so the app header and tab bar cannot draw over
- * it from outside the scroll container.
+ * it from outside the scroll container. With no agreement it only asks the person to confirm they are 18+.
  */
 export default function BetaAgreementOverlay({
   agreement,
 }: {
-  agreement: { version: number; title: string; body: string };
+  agreement: { version: number; title: string; body: string; updated?: boolean } | null;
 }) {
   const router = useRouter();
   const mounted = useSyncExternalStore(noSubscribe, () => true, () => false);
@@ -38,24 +76,30 @@ export default function BetaAgreementOverlay({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={agreement.title}
+      aria-label={agreement?.title ?? "Confirm your age"}
       className="fixed inset-0 z-[90] flex flex-col bg-zinc-950"
     >
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex min-h-full max-w-lg flex-col gap-3 px-4 pb-3 pt-[calc(1rem+env(safe-area-inset-top))]">
-          <p className="text-sm text-zinc-400">
-            You have been invited to the payments beta. Sign this agreement to use Earn, Fund and Impact.
-          </p>
-          <AgreementAccept
-            fill
-            kind="beta"
-            agreement={agreement}
-            submit={async (body) => {
-              const { error } = await acceptBetaAgreement(body);
-              if (error) throw new Error(error);
-            }}
-            onAccepted={() => router.refresh()}
-          />
+          {agreement ? (
+            <>
+              <p className="text-sm text-zinc-400">
+                You have been invited to the payments beta. Sign this agreement to use Earn, Fund and Impact.
+              </p>
+              <AgreementAccept
+                fill
+                kind="beta"
+                agreement={agreement}
+                submit={async (body) => {
+                  const { error } = await acceptBetaAgreement(body);
+                  if (error) throw new Error(error);
+                }}
+                onAccepted={() => router.refresh()}
+              />
+            </>
+          ) : (
+            <AgeConfirm onConfirmed={() => router.refresh()} />
+          )}
         </div>
       </div>
       <div className="flex shrink-0 justify-center border-t border-white/10 pb-[env(safe-area-inset-bottom)]">

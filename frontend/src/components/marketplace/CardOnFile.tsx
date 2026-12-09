@@ -16,7 +16,7 @@ function brandName(brand?: string) {
   return brand.charAt(0).toUpperCase() + brand.slice(1);
 }
 
-/** The saved Hire card with Change and Remove. Hidden when there is no card (posting a job asks for one). */
+/** The saved Hire card with Change and Remove. Hidden when there is no card (AddCardPrompt covers that). */
 export default function CardOnFile({ card, returnPath, className = "" }: { card: CardStatus; returnPath: string; className?: string }) {
   const router = useRouter();
   const [busy, setBusy] = useState<"change" | "remove" | null>(null);

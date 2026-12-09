@@ -159,6 +159,22 @@ async def current_agreement(db: AsyncSession, kind: str) -> dict:
     return dict(row)
 
 
+async def agreement_for(db: AsyncSession, user_id: UUID, kind: str) -> dict:
+    """The current agreement, with `updated` set when this person signed an older version of it."""
+    agreement = await current_agreement(db, kind)
+    older = (
+        await db.execute(
+            text(
+                """SELECT 1 FROM marketplace_agreement_acceptances a
+                   JOIN marketplace_agreements g ON g.id = a.agreement_id
+                   WHERE a.user_id = :u AND g.kind = :k AND NOT g.is_current"""
+            ),
+            {"u": user_id, "k": kind},
+        )
+    ).first()
+    return {**agreement, "updated": older is not None}
+
+
 async def has_accepted_current(db: AsyncSession, user_id: UUID, kind: str) -> bool:
     row = (
         await db.execute(
@@ -183,6 +199,8 @@ async def accept_agreement(
         raise MarketplaceError("You must confirm you are at least 18 to become a cleaner.")
     if kind == "beta" and not is_adult:
         raise MarketplaceError("You must confirm you are at least 18 to join the payments beta.")
+    if kind == "customer" and not is_adult:
+        raise MarketplaceError("You must confirm you are at least 18 to post a job.")
     agreement = await current_agreement(db, kind)
     await db.execute(
         text(

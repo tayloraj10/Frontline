@@ -16,8 +16,16 @@ export async function startCardSetup(returnPath: string) {
   window.location.href = url;
 }
 
-/** Shown before the job form when the customer has no saved card. Stripe hosts the card entry. */
-export default function AddCardPrompt({ returnPath }: { returnPath: string }) {
+/** Shown on Fund and the post job page when there is no saved card. Stripe hosts the card entry. */
+export default function AddCardPrompt({
+  returnPath,
+  note,
+  className = "",
+}: {
+  returnPath: string;
+  note?: string;
+  className?: string;
+}) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -33,7 +41,7 @@ export default function AddCardPrompt({ returnPath }: { returnPath: string }) {
   }
 
   return (
-    <Card className="space-y-3">
+    <Card className={`space-y-3 ${className}`}>
       <div className="flex items-center gap-2">
         <CreditCard className="h-5 w-5 text-emerald-300" aria-hidden="true" />
         <p className="font-bold text-zinc-100">Add a payment card</p>
@@ -42,6 +50,7 @@ export default function AddCardPrompt({ returnPath }: { returnPath: string }) {
         Posting is free. Your card is charged only when a cleaner takes the job, and the money is held until you confirm
         the work. Cancel before the work starts for a full refund.
       </p>
+      {note && <p className="text-sm text-zinc-400">{note}</p>}
       {error && (
         <p role="alert" className="text-sm text-red-300">
           {error}
