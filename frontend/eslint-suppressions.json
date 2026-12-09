@@ -1,0 +1,15 @@
+{
+  "src/components/cleanups/CleanupEventDetail.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 2
+    }
+  },
+  "src/components/contributions/ContributionPanel.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 26
+    },
+    "react/no-unescaped-entities": {
+      "count": 2
+    }
+  }
+}
