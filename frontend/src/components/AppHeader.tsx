@@ -1,4 +1,6 @@
+import Image from "next/image";
 import Link from "next/link";
+import logo from "@/app/icon.png";
 import LogoLink from "@/components/nav/LogoLink";
 import { unstable_cache } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
@@ -116,7 +118,7 @@ export default async function AppHeader() {
           <LogoLink
             className="flex items-center gap-2 font-display font-extrabold text-lg tracking-tight min-w-0 active:scale-[0.97] transition-transform duration-150"
           >
-            <span className="grid place-items-center w-7 h-7 rounded-[10px] bg-emerald-400 text-emerald-950 text-sm shrink-0">⚑</span>
+            <Image src={logo} alt="" width={32} height={32} loading="eager" className="w-8 h-8 -mx-1 shrink-0" />
             <span className="text-zinc-100 truncate">Frontline</span>
             <span className="hidden md:inline text-[10px] font-semibold text-zinc-500 bg-zinc-800/70 rounded-full px-2 py-0.5 tracking-wider shrink-0">
               {appVersion}

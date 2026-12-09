@@ -1,7 +1,8 @@
 {
   "unreleased": [
     "New \"What's new\" in your profile menu shows what changed in each release, with a dot when there is something you have not seen.",
-    "Cleanup event organizers now get a heads up when an event time looks off, such as an AM/PM mix-up or a 12 hour cleanup, both while creating it and on the event page."
+    "Cleanup event organizers now get a heads up when an event time looks off, such as an AM/PM mix-up or a 12 hour cleanup, both while creating it and on the event page.",
+    "The app header now shows the Frontline logo."
   ],
   "releases": [
     {
