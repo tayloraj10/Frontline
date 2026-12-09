@@ -37,7 +37,7 @@ export default async function PostJobPage({ searchParams }: { searchParams: Prom
         // Money admins can post without a card, but only on the Frontline balance, so say so before they start.
         <AddCardPrompt
           returnPath={returnPath}
-          note="Without a card, you can only post by choosing the Frontline balance on the last step."
+          note="Without one, you can only post by choosing the Frontline balance on the last step."
           className="mb-4"
         />
       )}

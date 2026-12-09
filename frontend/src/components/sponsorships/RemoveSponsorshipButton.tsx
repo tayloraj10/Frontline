@@ -84,7 +84,7 @@ export default function RemoveSponsorshipButton({
       setResult(
         status === "closing"
           ? "Removed from the map. Cleanups already underway can finish, then the rest is refunded automatically."
-          : "Removed. The refund is on its way and usually shows on the card in 5 to 10 days.",
+          : "Removed. The refund is on its way and usually shows up in 5 to 10 days.",
       );
       window.dispatchEvent(new Event(SPONSORED_CHANGED_EVENT));
       onDone?.(status);

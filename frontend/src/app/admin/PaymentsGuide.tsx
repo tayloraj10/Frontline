@@ -107,7 +107,7 @@ const SECTIONS: Section[] = [
       <>
         <H>Money path</H>
         <UL>
-          <li>The customer saves a card, then posts a job at a price. The first cleaner to take it gets it, and only then is the card charged.</li>
+          <li>The customer saves a payment method, then posts a job at a price. The first cleaner to take it gets it, and only then are they charged.</li>
           <li>The charge is price plus the Frontline fee (marketplace_platform_fee_percent, default 5.5). The fee is paid <B>on top</B> by the customer, so the cleaner nets the full posted price.</li>
           <li>The charge sits in the platform Stripe balance. That is the hold. Nothing goes to the cleaner yet.</li>
           <li>The customer confirms and rates, which transfers the price to the cleaner&apos;s Express account. If they do nothing it auto releases 3 days after the cleaner finishes.</li>

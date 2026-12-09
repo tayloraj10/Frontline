@@ -551,7 +551,7 @@ function CancelRow({
   return (
     <div className="space-y-2">
       <p className="text-xs text-zinc-400">
-        {cleaner && "The job goes back on the board for someone else. "}You can cancel until the work starts. If the customer&apos;s card was charged, it is refunded in full, and the other
+        {cleaner && "The job goes back on the board for someone else. "}You can cancel until the work starts. If the customer was charged, they are refunded in full, and the other
         person is told right away. Once work has started, open a dispute instead.
       </p>
       <TextInput value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Reason (optional)" />

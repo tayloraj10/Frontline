@@ -10,20 +10,21 @@ import { startCardSetup } from "./AddCardPrompt";
 
 export type CardStatus = { configured?: boolean; has_card: boolean; brand?: string; last4?: string };
 
-function brandName(brand?: string) {
-  if (!brand) return "Card";
-  if (brand === "amex") return "Amex";
-  return brand.charAt(0).toUpperCase() + brand.slice(1);
+function methodLabel(brand: string, last4?: string) {
+  // Stripe reports a bank account added through Link as a card of brand "link" with a placeholder 0000.
+  if (brand === "link") return "Saved with Link";
+  const name = brand === "amex" ? "Amex" : brand.charAt(0).toUpperCase() + brand.slice(1);
+  return `${name} ending ${last4}`;
 }
 
-/** The saved Hire card with Change and Remove. Hidden when there is no card (AddCardPrompt covers that). */
+/** The saved Hire payment method with Change and Remove. Hidden when there is none (AddCardPrompt covers that). */
 export default function CardOnFile({ card, returnPath, className = "" }: { card: CardStatus; returnPath: string; className?: string }) {
   const router = useRouter();
   const [busy, setBusy] = useState<"change" | "remove" | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  if (!card.has_card || !card.last4) return null;
+  if (!card.has_card || !card.brand) return null;
 
   async function change() {
     setBusy("change");
@@ -56,7 +57,7 @@ export default function CardOnFile({ card, returnPath, className = "" }: { card:
         <CreditCard className="h-5 w-5 shrink-0 text-emerald-300" aria-hidden="true" />
         <div className="min-w-0 flex-1">
           <p className="text-sm font-bold text-zinc-100">
-            {brandName(card.brand)} ending {card.last4}
+            {methodLabel(card.brand, card.last4)}
           </p>
           <p className="text-xs text-zinc-400">Charged when a cleaner takes one of your jobs.</p>
         </div>
@@ -64,12 +65,12 @@ export default function CardOnFile({ card, returnPath, className = "" }: { card:
       {confirming ? (
         <div className="space-y-2">
           <p className="text-sm text-zinc-300">
-            Remove this card? Jobs already taken are not affected. Your open jobs stay hidden from cleaners until you
-            add a card again.
+            Remove this payment method? Jobs already taken are not affected. Your open jobs stay hidden from cleaners until you
+            add one again.
           </p>
           <div className="flex gap-2">
             <Button variant="destructive" loading={busy === "remove"} onClick={remove}>
-              Remove card
+              Remove it
             </Button>
             <Button variant="ghost" disabled={busy !== null} onClick={() => setConfirming(false)}>
               Keep it
@@ -79,7 +80,7 @@ export default function CardOnFile({ card, returnPath, className = "" }: { card:
       ) : (
         <div className="flex gap-2">
           <Button variant="secondary" loading={busy === "change"} disabled={busy !== null} onClick={change}>
-            Change card
+            Change
           </Button>
           <Button variant="ghost" disabled={busy !== null} onClick={() => setConfirming(true)}>
             Remove

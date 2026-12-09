@@ -40,7 +40,7 @@ export const marketplace: WalkthroughDef = {
       title: "We hold your payment",
       label: "Post a job",
       track: { name: "Hire a neighbor", tone: "sky" },
-      body: "When a cleaner takes your job your card is charged and the money is held. The cleaner can now see the address of the job, and you can message them any time.",
+      body: "When a cleaner takes your job you are charged and the money is held. The cleaner can now see the address of the job, and you can message them any time.",
       visual: (
         <Stage>
           <span className="text-3xl">💳</span>

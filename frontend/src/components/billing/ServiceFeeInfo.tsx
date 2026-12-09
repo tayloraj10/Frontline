@@ -12,7 +12,7 @@ export default function ServiceFeeInfo({ className = "" }: { className?: string 
         What is the service fee?
       </summary>
       <ul className="mt-1 list-disc space-y-1 pl-4">
-        <li>It keeps Frontline running: card processing, paying people out to their banks, checking work before money moves, and support if something goes wrong.</li>
+        <li>It keeps Frontline running: payment processing, paying people out to their banks, checking work before money moves, and support if something goes wrong.</li>
         <li>It is added on top, so it never comes out of what cleaners or groups receive.</li>
         <li>If you get a refund, the matching share of the fee comes back to you too.</li>
       </ul>

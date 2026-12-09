@@ -392,9 +392,9 @@ async def _notify_contributors(db: AsyncSession, parent, shares: list[dict], by_
         c = s["row"]
         charged, refund = int(c.charged_cents), s["refund"] if c.stripe_payment_intent_id else 0
         if refund >= charged:
-            money = f"All {_usd(charged)} went back to your card."
+            money = f"All {_usd(charged)} went back to your original payment method."
         elif refund > 0:
-            money = f"{_usd(refund)} of your {_usd(charged)} went back to your card. The rest had already been paid to cleaners."
+            money = f"{_usd(refund)} of your {_usd(charged)} went back to your original payment method. The rest had already been paid to cleaners."
         else:
             money = f"Your {_usd(charged)} had already been paid to cleaners, so there was nothing left to refund."
         if c.topup_of is None:
@@ -470,7 +470,7 @@ async def refund_topup(db: AsyncSession, topup_id: UUID, admin_id: UUID, reason:
     charged = int(share["row"].charged_cents)
     await _notify_safe(
         db, share["row"].notify_uid, "sponsorship_cancelled", "Your added money was refunded",
-        f"{_usd(share['refund'])} of the {_usd(charged)} you added to {_place(parent)} went back to your card.",
+        f"{_usd(share['refund'])} of the {_usd(charged)} you added to {_place(parent)} went back to your original payment method.",
         "/earn", "Open Earn",
     )
     return {"status": "cancelled", "refunded_cents": share["refund"]}
@@ -518,7 +518,7 @@ async def refund_stray_payment(db: AsyncSession, sponsorship_id: str, payment_in
 
     await _notify_safe(
         db, row.notify_uid, "sponsorship_cancelled", "Your payment was refunded",
-        f"The sponsorship you paid for was removed before your payment went through, so all {_usd(charged)} went back to your card.",
+        f"The sponsorship you paid for was removed before your payment went through, so all {_usd(charged)} went back to your original payment method.",
         "/earn", "Open Earn",
     )
     return True

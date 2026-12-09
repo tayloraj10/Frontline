@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Banknote, Flag, Scale, ShieldCheck, UserCheck } from "lucide-react";
 import RewardsTabs from "@/components/RewardsTabs";
 import FundingGuideCard from "@/components/marketplace/FundingGuideCard";
+import PaymentMethodsInfo from "@/components/billing/PaymentMethodsInfo";
 import PosterJobsCard from "@/components/marketplace/PosterJobsCard";
 import CardOnFile, { type CardStatus } from "@/components/marketplace/CardOnFile";
 import AddCardPrompt from "@/components/marketplace/AddCardPrompt";
@@ -56,6 +57,7 @@ export default async function MarketplacePage() {
             <CardOnFile card={card} returnPath="/fund" className="mb-4" />
             {card.configured && !card.has_card && <AddCardPrompt returnPath="/fund" className="mb-4" />}
             <FundingGuideCard />
+            <PaymentMethodsInfo side="pay" />
             {isAdmin && (
               <Link
                 href="/fund/admin"
