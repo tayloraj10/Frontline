@@ -15,6 +15,7 @@ async def alerts(monkeypatch):
         sent.append(title)
 
     monkeypatch.setattr(marketplace, "_notify_admins", fake)
+    monkeypatch.setattr(sweep_health.settings, "frontend_url", "https://example.com")
     yield sent
     await engine.dispose()
 

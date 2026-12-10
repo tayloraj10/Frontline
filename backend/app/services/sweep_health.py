@@ -2,9 +2,12 @@
 that touches the marketplace checks the heartbeat and tells admins once if the cron has gone quiet."""
 
 import logging
+from urllib.parse import urlparse
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.config import settings
 
 logger = logging.getLogger(__name__)
 
@@ -45,6 +48,9 @@ async def alert_if_stale(db: AsyncSession) -> None:
         if row is None:
             return
         logger.error("marketplace sweep has not run for %d minutes", row.minutes)
+        # Nothing schedules the sweep on a dev machine, so a stale heartbeat there is expected.
+        if urlparse(settings.frontend_url).hostname in ("localhost", "127.0.0.1"):
+            return
         await _notify_admins(
             db, "payments_admin_alert", "Marketplace sweep has stopped",
             f"The scheduled sweep last ran {int(row.minutes)} minutes ago. Payments are not being auto-released. "
