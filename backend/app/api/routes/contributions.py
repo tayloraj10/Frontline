@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.database import get_db
 from app.services.contribution_scoring import first_action_bonus_eligibility
 from app.services.game_settings import get_game_settings
+from app.services import planned_routes as planned
 
 router = APIRouter(prefix="/contributions", tags=["contributions"])
 
@@ -756,6 +757,7 @@ async def submit_contribution(
                 "claims_contribution_id": claims_contribution_id,
             },
         )
+        await planned.place_on_checkin(db, payload.cleanup_event_id, payload.user_id)
 
     # New-user hook: a one-time fixed bonus on a user's first-ever individually-logged
     # cleanup (any campaign), awarded as its own side-credit contribution so it shows
@@ -964,6 +966,11 @@ async def get_campaign_data_bbox(campaign_id: UUID, db: AsyncSession = Depends(g
                         UNION ALL
                         SELECT 'routes', route::geometry FROM cleanups
                         WHERE campaign_id = :campaign_id AND route IS NOT NULL
+                        UNION ALL
+                        SELECT 'routes', pr.route::geometry
+                        FROM cleanup_event_planned_routes pr
+                        JOIN cleanups c ON c.id = pr.cleanup_id
+                        WHERE c.campaign_id = :campaign_id
                         UNION ALL
                         SELECT 'reports', location::geometry FROM problem_reports
                         WHERE campaign_id = :campaign_id

@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
+import { FullScreenMap, MapExpandButton } from "@/components/map/FullScreenMap";
 import Avatar from "@/components/ui/Avatar";
 import { formatDistance } from "@/lib/nearbyPartners";
 import type { EventAttendeeRoute } from "@/lib/cleanupEvents";
@@ -26,7 +27,15 @@ const ROUTE_COLORS = [
   "#f472b6", // pink
 ];
 
-export default function EventRoutesMap({ routes }: { routes: EventAttendeeRoute[] }) {
+function RoutesCanvas({
+  routes,
+  expanded = false,
+  onToggleExpand,
+}: {
+  routes: EventAttendeeRoute[];
+  expanded?: boolean;
+  onToggleExpand: () => void;
+}) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
 
@@ -100,13 +109,31 @@ export default function EventRoutesMap({ routes }: { routes: EventAttendeeRoute[
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  return (
+    <div className={`relative w-full ${expanded ? "h-full" : "h-[320px]"}`}>
+      <div ref={containerRef} className="w-full h-full rounded-lg overflow-hidden border border-zinc-700/50" />
+      <div className="absolute top-2 left-2">
+        <MapExpandButton expanded={expanded} onClick={onToggleExpand} />
+      </div>
+    </div>
+  );
+}
+
+export default function EventRoutesMap({ routes }: { routes: EventAttendeeRoute[] }) {
+  const [expanded, setExpanded] = useState(false);
+
   if (routes.length === 0) {
     return <p className="text-sm text-zinc-500 text-center py-10">No routes tracked for this event yet.</p>;
   }
 
   return (
     <div className="space-y-4">
-      <div ref={containerRef} className="w-full h-[320px] rounded-lg overflow-hidden border border-zinc-700/50" />
+      <RoutesCanvas routes={routes} onToggleExpand={() => setExpanded(true)} />
+      {expanded && (
+        <FullScreenMap onClose={() => setExpanded(false)}>
+          <RoutesCanvas routes={routes} expanded onToggleExpand={() => setExpanded(false)} />
+        </FullScreenMap>
+      )}
       <ul className="divide-y divide-zinc-800/60 rounded-[20px] bg-zinc-900 overflow-hidden">
         {routes.map((route, i) => {
           const submitterName = route.submitted_by.display_name ?? route.submitted_by.username ?? "A volunteer";

@@ -44,6 +44,11 @@ Last updated: 2026-09-13.
 - Self-log an individual contribution at a self-log-mode event.
 - View roster (attendee names, checked-in status, logged bags/pounds/points), event photo gallery, add own photos.
 - View route/pin, address, "get directions," "show on map."
+- Every event map (route or meetup point, attendee routes, nearby trash reports) expands to full screen the same way.
+- At an event split into several routes: see every route in its own color alongside the event's one meetup point, with spots taken and the route leader's name and photo. Expand any route to see who is on it and who has checked in (organizers get the same list in their route panel). In pick your own mode, pick, switch or leave a route (a full route cannot be picked). In auto assign mode, get a route at check-in, then optionally use "Here with a friend?" to join a checked-in friend's route (both stay there through rebalancing; groups of up to 5; not possible if the route is full or the organizer placed you). On the map, show only your own route, turn your current location on or off, and expand it to full screen. Refresh the route list to pick up organizer changes (it also reloads when you return to the page). A full event of routes never blocks RSVP or check-in; the organizer places anyone left over.
+- Drawing or editing an event route: tap to add points, drag any point to move it, undo the last change, or clear. Tapping the green start point closes a loop.
+- Event maps, including events with several routes: expand to full screen, switch between terrain, street and satellite, and show or hide the check-in area.
+- Route drawing map: switch between terrain, street and satellite. When adding or editing one route of a split event, the other routes show faded for reference.
 - At an organizer-total event, no self-log action is offered — the organizer logs the team total.
 
 ### Hire, Earn and Pooled Sponsorships (behind the payments gate)
@@ -82,6 +87,7 @@ Last updated: 2026-09-13.
   - Logging mode at creation: `organizer_total` (default — organizer logs one combined total) vs `individual` (each attendee self-logs).
   - Cohost groups (multiple groups jointly hosting one event).
   - Optional decorative planned route (does not credit any zip/geo-unit — separate from the real zip-crediting route-mode contribution).
+- Split an event into up to 20 routes from the event page: draw each line, name it, pick its color, and optionally set a people limit and a route leader (someone on that route, or an event organizer). Move the meetup point on its own, without changing any route. Switch between pick your own and auto assign at any time, in auto assign mode assign just the people checked in or everyone going, or rebalance automatic picks, move people (even over a limit), lock people to a route so a rebalance leaves them there (for keeping friends together, with a lock icon on them in each route's list), and filter the check-in list by route. Before the event, see who is going, maybe and can't go by name. Unassigned people and too little total capacity are flagged.
   - A shareable join code for GPS-free check-in.
 - Edit or cancel an existing event (cancel confirms via dialog; cancelled events hide RSVP/check-in).
 - Event time sanity warnings (non-blocking): both create flows and the edit form flag a start in the past, a start over a year away, a start between 10 PM and 5 AM, or a duration under 30 minutes or over 6 hours. Creation only (not edit or the event page) also flags a start or end that is not on a quarter hour. Organizers see the same checks (except "in the past") on the event page until the event ends, and can dismiss them. Dismissal is per device and resets if the times change.

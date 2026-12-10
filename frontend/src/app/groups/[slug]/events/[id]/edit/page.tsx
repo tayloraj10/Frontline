@@ -71,6 +71,7 @@ export default async function EditCleanupEventPage({ params }: Props) {
             route: event.route,
             loggingMode: event.logging_mode,
           }}
+          hasPlannedRoutes={(event.planned_routes?.length ?? 0) > 0}
           initialCohostGroupIds={event.cohost_groups.map((g) => g.group_id)}
         />
       </div>

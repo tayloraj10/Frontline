@@ -1,29 +1,49 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import type { RouteLineString } from "@/lib/cleanupRoutes";
 import type { NearbyReport } from "@/lib/cleanupEvents";
+import type { PlannedRoute } from "@/lib/plannedRoutes";
+import { FullScreenMap, MapExpandButton } from "./FullScreenMap";
 
 const MAPTILER_KEY = process.env.NEXT_PUBLIC_MAPTILER_KEY;
 
-// Non-interactive preview map: shows the event's own location (point or route) plus a
-// pin for every nearby open trash report, so an organizer can see at a glance what the
-// log-team-total form's "clear nearby reports" toggle would close before submitting.
-export default function NearbyReportsMap({
-  eventLat,
-  eventLng,
-  eventRoute,
-  reports,
-  heightClassName = "h-[180px]",
-}: {
+type Props = {
   eventLat: number;
   eventLng: number;
   eventRoute: RouteLineString | null;
+  plannedRoutes?: PlannedRoute[];
   reports: NearbyReport[];
-  heightClassName?: string;
-}) {
+};
+
+export default function NearbyReportsMap(props: Props) {
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <>
+      <ReportsMapView {...props} onToggleExpand={() => setExpanded(true)} />
+      {expanded && (
+        <FullScreenMap onClose={() => setExpanded(false)}>
+          <ReportsMapView {...props} expanded onToggleExpand={() => setExpanded(false)} />
+        </FullScreenMap>
+      )}
+    </>
+  );
+}
+
+// Preview map (pannable only when full screen): shows the event's own location (point or route) plus a
+// pin for every nearby open trash report, so an organizer can see at a glance what the
+// log-team-total form's "clear nearby reports" toggle would close before submitting.
+function ReportsMapView({
+  eventLat,
+  eventLng,
+  eventRoute,
+  plannedRoutes,
+  reports,
+  expanded = false,
+  onToggleExpand,
+}: Props & { expanded?: boolean; onToggleExpand: () => void }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
 
@@ -33,7 +53,7 @@ export default function NearbyReportsMap({
     const m = new maplibregl.Map({
       container: containerRef.current,
       style: `https://api.maptiler.com/maps/streets/style.json?key=${MAPTILER_KEY}`,
-      interactive: false,
+      interactive: expanded,
       attributionControl: false,
       center: [eventLng, eventLat],
       zoom: 14,
@@ -43,20 +63,25 @@ export default function NearbyReportsMap({
     m.on("load", () => {
       const bounds = new maplibregl.LngLatBounds([eventLng, eventLat], [eventLng, eventLat]);
 
-      if (eventRoute) {
-        m.addSource("nearby-reports-route", {
-          type: "geojson",
-          data: { type: "Feature", properties: {}, geometry: eventRoute },
-        });
+      // A split event has several planned lines (each in its own color) and no single route.
+      const lines = plannedRoutes?.length
+        ? plannedRoutes.map((r) => ({ geometry: r.route, color: r.color }))
+        : eventRoute
+          ? [{ geometry: eventRoute, color: "#0284c7" }]
+          : [];
+      lines.forEach(({ geometry, color }, i) => {
+        const id = `nearby-reports-route-${i}`;
+        m.addSource(id, { type: "geojson", data: { type: "Feature", properties: {}, geometry } });
         m.addLayer({
-          id: "nearby-reports-route-line",
+          id,
           type: "line",
-          source: "nearby-reports-route",
+          source: id,
           layout: { "line-cap": "round", "line-join": "round" },
-          paint: { "line-color": "#0284c7", "line-width": 4 },
+          paint: { "line-color": color, "line-width": 4 },
         });
-        for (const c of eventRoute.coordinates) bounds.extend(c as [number, number]);
-      } else {
+        for (const c of geometry.coordinates) bounds.extend(c as [number, number]);
+      });
+      if (!eventRoute) {
         new maplibregl.Marker({ color: "#0284c7" }).setLngLat([eventLng, eventLat]).addTo(m);
       }
 
@@ -74,7 +99,7 @@ export default function NearbyReportsMap({
         bounds.extend([r.longitude, r.latitude]);
       }
 
-      if (reports.length > 0 || eventRoute) {
+      if (reports.length > 0 || lines.length > 0) {
         m.fitBounds(bounds, { padding: 40, maxZoom: 17 });
       }
     });
@@ -87,8 +112,11 @@ export default function NearbyReportsMap({
   }, []);
 
   return (
-    <div className={`relative w-full ${heightClassName}`}>
+    <div className={`relative w-full ${expanded ? "h-full" : "h-[180px]"}`}>
       <div ref={containerRef} className="w-full h-full rounded-lg overflow-hidden border border-zinc-700/50" />
+      <div className="absolute top-2 left-2">
+        <MapExpandButton expanded={expanded} onClick={onToggleExpand} />
+      </div>
     </div>
   );
 }

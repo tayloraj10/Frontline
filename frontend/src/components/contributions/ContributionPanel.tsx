@@ -3740,6 +3740,11 @@ function HostEventModal({
           )}
         </>
       )}
+      {locationKind === "route" && (
+        <p className="rounded-2xl bg-zinc-800/60 px-4 py-3 text-xs text-zinc-300">
+          Need more than one route? Draw one here, then add the others from the event page after you create it.
+        </p>
+      )}
     </>
   );
 
