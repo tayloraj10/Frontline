@@ -2,6 +2,7 @@ import { uploadEventImage } from "@/lib/events";
 import { uploadToR2 } from "@/lib/uploadToR2";
 import type { RouteLineString } from "@/lib/cleanupRoutes";
 import type { PayoutRule } from "@/app/earn/SponsoredSites";
+import type { PlannedRoute } from "@/lib/plannedRoutes";
 
 async function postJson<T>(path: string, body: unknown): Promise<T> {
   const res = await fetch(`${process.env.NEXT_PUBLIC_FASTAPI_URL}/api${path}`, {
@@ -43,6 +44,9 @@ export type CleanupEventRsvp = {
   photos: FlaggablePhoto[];
   is_late: boolean;
   has_individual_contribution: boolean;
+  planned_route_id?: string | null;
+  /** A rebalance leaves them on their route. */
+  route_locked?: boolean;
 };
 
 export type CleanupEventCohostGroup = {
@@ -72,6 +76,8 @@ export type CleanupEventDetailData = {
   country: string | null;
   route: RouteLineString | null;
   route_buffer: GeoJSON.Polygon | null;
+  planned_routes?: PlannedRoute[];
+  route_assignment_mode?: "self" | "auto";
   group_id: string;
   group_name: string;
   group_slug: string;

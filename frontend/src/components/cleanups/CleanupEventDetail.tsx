@@ -33,6 +33,10 @@ import { searchUsers, type UserSearchResult } from "@/lib/users";
 import dynamic from "next/dynamic";
 import MapPlaceholder from "@/components/map/MapPlaceholder";
 // MapLibre is large; load it after first paint. Placeholders match the map heights so nothing shifts.
+const PlannedRoutesMap = dynamic(() => import("@/components/map/PlannedRoutesMap"), {
+  ssr: false,
+  loading: () => <div className="h-[280px] rounded-[20px] bg-zinc-900 animate-pulse" />,
+});
 const RoutePreviewMap = dynamic(() => import("@/components/map/RoutePreviewMap"), {
   ssr: false,
   loading: () => <MapPlaceholder heightClassName="h-[220px]" />,
@@ -60,6 +64,9 @@ import PlusFlair from "@/components/billing/PlusFlair";
 import { EventTimeBanner } from "@/components/cleanups/EventTimeWarning";
 import { describeRule } from "@/app/earn/SponsoredSites";
 import Spinner from "@/components/ui/Spinner";
+import { PlannedRoutesOrganizer, PlannedRoutesPicker } from "@/components/cleanups/PlannedRoutes";
+import type { PlannedRoute } from "@/lib/plannedRoutes";
+import { Select } from "@/components/ui/fields";
 
 const inputCls =
   "w-full min-h-11 bg-zinc-900 border border-zinc-700 rounded-xl px-3 py-2.5 text-zinc-100 text-sm focus:outline-none focus:border-zinc-500";
@@ -192,6 +199,9 @@ export default function CleanupEventDetail({
   const [organizerMenuOpen, setOrganizerMenuOpen] = useState(false);
   const [flyerOpen, setFlyerOpen] = useState(false);
   const [attendeeFilter, setAttendeeFilter] = useState<"all" | "not_checked_in">("all");
+  const [rsvpTab, setRsvpTab] = useState<"going" | "maybe" | "cancelled">("going");
+  // Check-in list filter for split events: "all", "none" (unassigned) or a planned route id.
+  const [routeFilter, setRouteFilter] = useState("all");
   const [moreRowId, setMoreRowId] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [lastRefreshedAt, setLastRefreshedAt] = useState<number | null>(null);
@@ -229,12 +239,18 @@ export default function CleanupEventDetail({
     // Route events: the check-in zone is the whole route buffer (matches the server's
     // ST_DWithin against the route), so measure to the closest point on the route.
     const routeCoords = event.route?.coordinates ?? null;
+    // Split events accept a check-in at the meetup point or on any planned route.
+    const plannedCoords = (event.planned_routes ?? []).map((r) => r.route.coordinates);
     navigator.geolocation.getCurrentPosition(
       (pos) => {
+        const { latitude, longitude } = pos.coords;
+        const pinDistance = haversineMeters(latitude, longitude, event.lat, event.lng);
         setDistanceMeters(
-          routeCoords && routeCoords.length >= 2
-            ? distanceToRouteMeters(pos.coords.latitude, pos.coords.longitude, routeCoords)
-            : haversineMeters(pos.coords.latitude, pos.coords.longitude, event.lat, event.lng),
+          plannedCoords.length > 0
+            ? Math.min(pinDistance, ...plannedCoords.map((c) => distanceToRouteMeters(latitude, longitude, c)))
+            : routeCoords && routeCoords.length >= 2
+              ? distanceToRouteMeters(latitude, longitude, routeCoords)
+              : pinDistance,
         );
         setLocationStatus("resolved");
       },
@@ -428,6 +444,17 @@ export default function CleanupEventDetail({
     return () => clearInterval(id);
   }, [organizerLive, livePhase]);
 
+  // Routes can be assigned while the page sits open, so reload when someone comes back to it.
+  const isSplit = !!event.planned_routes?.length;
+  useEffect(() => {
+    if (!isSplit) return;
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void refreshRef.current().catch(() => { });
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [isSplit]);
+
   return (
     <div className="space-y-6">
       {event.image_url && (
@@ -450,7 +477,19 @@ export default function CleanupEventDetail({
         />
       )}
 
-      {event.route ? (
+      {event.planned_routes?.length ? (
+        <PlannedRoutesMap
+          key={JSON.stringify([
+            event.lat,
+            event.lng,
+            event.planned_routes.map((r) => [r.id, r.name, r.color, r.route.coordinates]),
+          ])}
+          routes={event.planned_routes}
+          meetup={{ lat: event.lat, lng: event.lng }}
+          highlightId={event.rsvps.find((r) => r.user_id === userId)?.planned_route_id ?? null}
+          meetupRadiusMeters={event.check_in_radius_meters}
+        />
+      ) : event.route ? (
         <RoutePreviewMap
           coordinates={event.route.coordinates}
           bufferCoordinates={event.route_buffer?.coordinates as [number, number][][] | undefined}
@@ -903,27 +942,32 @@ export default function CleanupEventDetail({
           </Link>
         ) : (
           <div id="organizer-checkin" className="rounded-[20px] bg-zinc-900 p-4 space-y-3 scroll-mt-20">
-            <div className="flex items-center justify-between">
-              {hideOwnRsvp ? (
-                <span className="text-sm font-semibold text-zinc-300">Your check-in</span>
-              ) : (
-              <span className="text-sm font-semibold text-zinc-300">
-                {goingCount} going
-                {event.max_attendees !== null && (
-                  <span className="text-zinc-500 font-normal">
-                    {" "}
-                    / {event.max_attendees} · {event.is_full ? "Event full" : `${spotsLeft} spot${spotsLeft === 1 ? "" : "s"} left`}
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+                {hideOwnRsvp ? (
+                  <span className="text-sm font-semibold text-zinc-300">Your check-in</span>
+                ) : (
+                <span className="text-sm font-semibold text-zinc-300">
+                  {goingCount} going
+                  {event.max_attendees !== null && (
+                    <span className="text-zinc-500 font-normal">
+                      {" "}
+                      / {event.max_attendees} · {event.is_full ? "Event full" : `${spotsLeft} spot${spotsLeft === 1 ? "" : "s"} left`}
+                    </span>
+                  )}
+                </span>
+                )}
+                {viewerCheckedIn && (
+                  <span className="shrink-0 whitespace-nowrap rounded-full bg-emerald-900/30 px-2.5 py-1 text-xs font-semibold text-emerald-400">
+                    ✓ Checked in
                   </span>
                 )}
-              </span>
-              )}
-              {viewerCheckedIn && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-900/30 px-2 py-0.5 text-xs font-semibold text-emerald-400">
-                  ✓ Checked in
-                  {(event.viewer_rsvp?.checkin_points ?? checkInPointsAwarded ?? 0) > 0 &&
-                    ` · +${event.viewer_rsvp?.checkin_points ?? checkInPointsAwarded} pts`}
+              </div>
+              {viewerCheckedIn && (event.viewer_rsvp?.checkin_points ?? checkInPointsAwarded ?? 0) > 0 && (
+                <p className="text-xs text-emerald-400/80">
+                  You earned {event.viewer_rsvp?.checkin_points ?? checkInPointsAwarded} points
                   {firstCheckinBonus && " (first check-in bonus!)"}
-                </span>
+                </p>
               )}
             </div>
             {!hideOwnRsvp && (
@@ -1000,10 +1044,7 @@ export default function CleanupEventDetail({
             )}
 
             {event.logging_mode === "organizer_total" ? (
-              <div className="flex items-center gap-2 px-3 py-2.5 text-sm text-zinc-400 bg-zinc-900 rounded-[20px]">
-                <span aria-hidden="true">ℹ️</span>
-                The organizer will log the event totals for everyone.
-              </div>
+              <p className="text-sm text-zinc-400">The organizer will log the event totals for everyone.</p>
             ) : (
               <Link
                 href={`/campaigns/${event.campaign_slug}?lat=${event.lat}&lng=${event.lng}`}
@@ -1101,15 +1142,68 @@ export default function CleanupEventDetail({
           const rank = (r: (typeof event.rsvps)[number]) => (r.status === "cancelled" ? 3 : r.checked_in_at ? 2 : r.status === "going" ? 0 : 1);
           return rank(a) - rank(b);
         });
+        const plannedRoutes = event.planned_routes ?? [];
+        const myPlannedRouteId = event.rsvps.find((r) => r.user_id === userId)?.planned_route_id ?? null;
+        // Falls back to "all" if the filtered route was deleted.
+        const activeRouteFilter =
+          routeFilter === "none" || plannedRoutes.some((p) => p.id === routeFilter) ? routeFilter : "all";
+        const plannedPickerSection = plannedRoutes.length > 0 && (
+          <PlannedRoutesPicker
+            cleanupId={event.id}
+            routes={plannedRoutes}
+            mode={event.route_assignment_mode ?? "self"}
+            myRouteId={myPlannedRouteId}
+            canPick={!!userId && (viewerStatus === "going" || viewerCheckedIn)}
+            checkedIn={viewerCheckedIn}
+            isCancelled={isCancelled}
+            friends={event.rsvps.filter((r) => r.user_id !== userId && r.checked_in_at && r.planned_route_id)}
+            rsvps={event.rsvps}
+            onChanged={refresh}
+          />
+        );
+        const plannedOrganizerSection = effectiveIsOrganizer && !isCancelled && (
+          <PlannedRoutesOrganizer
+            cleanupId={event.id}
+            routes={plannedRoutes}
+            mode={event.route_assignment_mode ?? "self"}
+            rsvps={event.rsvps}
+            meetup={{ lat: event.lat, lng: event.lng }}
+            singleRoute={event.route?.coordinates ?? null}
+            onChanged={refresh}
+          />
+        );
+
         const checkinRosterSection = effectiveIsOrganizer && !isCancelled && event.rsvps.length > 0 && (
           <div id="organizer-roster" className="rounded-[20px] bg-zinc-900 overflow-hidden scroll-mt-20">
             <div className="px-4 py-2.5 bg-zinc-900/40 flex items-center justify-between gap-3">
               <span className="text-sm font-semibold text-zinc-300">
                 Check-in list <span className="text-zinc-500 font-normal">({event.rsvps.length})</span>
               </span>
+              {plannedRoutes.length > 0 && (
+                <div className="w-40 shrink-0">
+                  <Select
+                    aria-label="Filter by route"
+                    value={activeRouteFilter}
+                    onChange={(e) => setRouteFilter(e.target.value)}
+                  >
+                    <option value="all">All routes</option>
+                    {plannedRoutes.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                    <option value="none">Unassigned</option>
+                  </Select>
+                </div>
+              )}
             </div>
             <ul className="divide-y divide-zinc-800/60 max-h-72 overflow-y-auto">
-              {rosterSorted.map((r) => (
+              {rosterSorted
+                .filter(
+                  (r) =>
+                    activeRouteFilter === "all" || (r.planned_route_id ?? "none") === activeRouteFilter,
+                )
+                .map((r) => (
                 <li key={r.user_id} className="px-4 py-2 flex items-center justify-between gap-3">
                   <div className="flex items-center gap-2 min-w-0 flex-1">
                     <Avatar
@@ -1120,6 +1214,7 @@ export default function CleanupEventDetail({
                     />
                     <span className="text-sm text-zinc-200 truncate">{r.display_name ?? r.username ?? "Unknown"}</span>
                     <PlusFlair isPlus={r.is_plus} className="shrink-0" />
+                    <PlannedRouteBadge route={plannedRoutes.find((p) => p.id === r.planned_route_id)} />
                     {r.status !== "going" && (
                       <span className="text-[10px] font-semibold text-zinc-400 bg-zinc-700/60 rounded px-1.5 py-0.5 shrink-0">
                         {r.status === "cancelled" ? "Can't go" : "Maybe"}
@@ -1191,6 +1286,7 @@ export default function CleanupEventDetail({
               eventLat={event.lat}
               eventLng={event.lng}
               eventRoute={event.route}
+              plannedRoutes={event.planned_routes}
               persistedReportsClearedCount={event.reports_cleared_count}
               onLogged={refresh}
             />
@@ -1474,18 +1570,23 @@ export default function CleanupEventDetail({
 
           const goingRsvps = event.rsvps.filter((r) => r.status === "going");
           const maybeRsvps = event.rsvps.filter((r) => r.status === "maybe");
-          const cantGoCount = event.rsvps.filter((r) => r.status === "cancelled").length;
+          const cantGoRsvps = event.rsvps.filter((r) => r.status === "cancelled");
+          const rsvpTabs = [
+            { key: "going", label: "Going", people: goingRsvps },
+            { key: "maybe", label: "Maybe", people: maybeRsvps },
+            { key: "cancelled", label: "Can't go", people: cantGoRsvps },
+          ] as const;
+          const shownRsvps = rsvpTabs.find((t) => t.key === rsvpTab)!.people;
           const rsvpListSection = (
             <div id="organizer-rsvps" className="rounded-[20px] bg-zinc-900 overflow-hidden scroll-mt-20">
               <div className="px-4 pt-3 pb-2 flex items-center justify-between gap-3 flex-wrap">
                 <span className="text-sm font-semibold text-zinc-300">
                   RSVPs{" "}
-                  <span className="text-zinc-500 font-normal">
-                    {goingRsvps.length} going
-                    {event.max_attendees !== null ? ` of ${event.max_attendees}` : ""}
-                    {maybeRsvps.length > 0 ? ` · ${maybeRsvps.length} maybe` : ""}
-                    {cantGoCount > 0 ? ` · ${cantGoCount} can't go` : ""}
-                  </span>
+                  {event.max_attendees !== null && (
+                    <span className="text-zinc-500 font-normal">
+                      {goingRsvps.length} of {event.max_attendees} spots filled
+                    </span>
+                  )}
                 </span>
                 <AddAttendeeControl
                   cleanupId={event.id}
@@ -1493,20 +1594,34 @@ export default function CleanupEventDetail({
                   onAdded={refresh}
                 />
               </div>
-              {goingRsvps.length + maybeRsvps.length === 0 ? (
-                <div className="px-4 pb-5 pt-2 text-center text-zinc-500 text-sm">No RSVPs yet. Share the event to get people out.</div>
+              <div className="mx-4 mb-2 inline-flex items-center rounded-full bg-zinc-800 p-0.5 text-xs font-semibold">
+                {rsvpTabs.map((t) => (
+                  <button
+                    key={t.key}
+                    type="button"
+                    onClick={() => setRsvpTab(t.key)}
+                    aria-pressed={rsvpTab === t.key}
+                    className={`min-h-9 px-4 rounded-full touch-manipulation transition-colors ${
+                      rsvpTab === t.key ? "bg-zinc-100 text-zinc-900" : "text-zinc-400 hover:text-zinc-200"
+                    }`}
+                  >
+                    {t.label} ({t.people.length})
+                  </button>
+                ))}
+              </div>
+              {shownRsvps.length === 0 ? (
+                <div className="px-4 pb-5 pt-2 text-center text-zinc-500 text-sm">
+                  {event.rsvps.length === 0 ? "No RSVPs yet. Share the event to get people out." : "Nobody here."}
+                </div>
               ) : (
                 <ul className="divide-y divide-zinc-800/60 max-h-72 overflow-y-auto">
-                  {[...goingRsvps, ...maybeRsvps].map((r) => (
+                  {shownRsvps.map((r) => (
                     <li key={r.user_id} className="px-4 py-2 flex items-center gap-2">
                       <Avatar avatarUrl={r.avatar_url} name={r.display_name ?? r.username ?? "?"} username={r.username} size="xs" />
                       <span className="text-sm text-zinc-200 truncate">{r.display_name ?? r.username ?? "Unknown"}</span>
                       <PlusFlair isPlus={r.is_plus} className="shrink-0" />
                       {r.is_organizer && (
                         <span className="text-[10px] font-semibold text-emerald-400 bg-emerald-400/10 rounded px-1.5 py-0.5 shrink-0">★ Organizer</span>
-                      )}
-                      {r.status === "maybe" && (
-                        <span className="ml-auto text-[10px] font-semibold text-zinc-400 bg-zinc-700/60 rounded px-1.5 py-0.5 shrink-0">Maybe</span>
                       )}
                     </li>
                   ))}
@@ -1526,6 +1641,7 @@ export default function CleanupEventDetail({
             before: (
               <>
                 {rsvpListSection}
+                {plannedOrganizerSection}
                 {reminderCard}
                 {joinCodeSection}
                 {eventOffersSection}
@@ -1536,8 +1652,10 @@ export default function CleanupEventDetail({
               <>
                 {checkinSummarySection}
                 {checkinRosterSection}
+                {plannedOrganizerSection}
                 {joinCodeSection}
                 {checkinSection}
+                {plannedPickerSection}
                 {photosSection}
                 <button
                   type="button"
@@ -1654,6 +1772,8 @@ export default function CleanupEventDetail({
         return (
           <>
             {checkinSection}
+            {plannedPickerSection}
+            {plannedOrganizerSection}
             {checkinSummarySection}
             {joinCodeSection}
             {eventOffersSection}
@@ -2516,6 +2636,7 @@ function LogTeamTotalForm({
   eventLat,
   eventLng,
   eventRoute,
+  plannedRoutes,
   persistedReportsClearedCount,
   onLogged,
 }: {
@@ -2525,6 +2646,7 @@ function LogTeamTotalForm({
   eventLat: number;
   eventLng: number;
   eventRoute: RouteLineString | null;
+  plannedRoutes?: PlannedRoute[];
   persistedReportsClearedCount: number;
   onLogged: () => Promise<void>;
 }) {
@@ -2848,6 +2970,7 @@ function LogTeamTotalForm({
                 eventLat={eventLat}
                 eventLng={eventLng}
                 eventRoute={eventRoute}
+                plannedRoutes={plannedRoutes}
                 reports={nearbyReports}
               />
               <button
@@ -3176,5 +3299,15 @@ function OrganizerRoleButton({
     >
       {loading ? "…" : isOrganizer ? "Remove organizer" : "Make organizer"}
     </button>
+  );
+}
+
+function PlannedRouteBadge({ route }: { route: PlannedRoute | undefined }) {
+  if (!route) return null;
+  return (
+    <span className="flex items-center gap-1 text-[10px] font-semibold text-zinc-300 bg-zinc-800 rounded px-1.5 py-0.5 shrink-0 max-w-24">
+      <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: route.color }} aria-hidden />
+      <span className="truncate">{route.name}</span>
+    </span>
   );
 }

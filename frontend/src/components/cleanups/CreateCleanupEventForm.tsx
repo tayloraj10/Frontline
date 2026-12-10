@@ -60,6 +60,7 @@ export default function CreateCleanupEventForm({
   cleanupId,
   initialValues,
   initialCohostGroupIds = [],
+  hasPlannedRoutes = false,
 }: {
   groupId: string;
   groupSlug: string;
@@ -87,6 +88,8 @@ export default function CreateCleanupEventForm({
     loggingMode?: "organizer_total" | "individual";
   };
   initialCohostGroupIds?: string[];
+  /** Split events: routes are edited on the event page, so only the meetup pin is set here. */
+  hasPlannedRoutes?: boolean;
 }) {
   const router = useRouter();
   const [title, setTitle] = useState(initialValues?.title ?? "");
@@ -383,37 +386,45 @@ export default function CreateCleanupEventForm({
 
   const locationSection = (
     <>
-      <div className="grid grid-cols-2 gap-1 rounded-full bg-zinc-800 p-1" role="tablist" aria-label="Event location type">
-        {([
-          { route: false, label: "📍 One spot", hint: "Meet at an address" },
-          { route: true, label: "🛤️ A route", hint: "Clean along a stretch" },
-        ] as const).map((opt) => (
-          <button
-            key={opt.label}
-            type="button"
-            role="tab"
-            aria-selected={showRoutePicker === opt.route}
-            onClick={() => {
-              setShowRoutePicker(opt.route);
-              if (!opt.route) setRoute(null);
-            }}
-            className={`min-h-12 rounded-full px-3 text-sm font-bold transition-[background-color,color] duration-150 touch-manipulation ${showRoutePicker === opt.route ? "bg-zinc-100 text-zinc-900" : "text-zinc-400 hover:text-zinc-200"}`}
-          >
-            {opt.label}
-          </button>
-        ))}
-      </div>
-      <div className="flex items-start justify-between gap-2 -mt-1">
-        <p className="min-w-0 flex-1 text-xs text-zinc-400">
-          {showRoutePicker
-            ? "Jump to the area first, then tap the map to draw the route. Your first point (green dot) is the meetup spot and where \"Get directions\" goes, not the searched address."
-            : "Search for an address, or tap the map to drop the pin."}
+      {hasPlannedRoutes ? (
+        <p className="rounded-2xl bg-zinc-800/60 px-4 py-3 text-sm text-zinc-300">
+          This event is split into routes. Add or change routes on the event page. Here you set the meetup point.
         </p>
-        <InlineTip title="Spot or route">
-          <p><span className="font-semibold text-zinc-200">One spot:</span> everyone meets at a single address or pin.</p>
-          <p><span className="font-semibold text-zinc-200">A route:</span> you draw a stretch of street or trail to clean along. The first point you draw (the green dot) is where people meet and where &quot;Get directions&quot; goes. Anyone along the route can check in.</p>
-        </InlineTip>
-      </div>
+      ) : (
+        <>
+          <div className="grid grid-cols-2 gap-1 rounded-full bg-zinc-800 p-1" role="tablist" aria-label="Event location type">
+            {([
+              { route: false, label: "📍 One spot", hint: "Meet at an address" },
+              { route: true, label: "🛤️ A route", hint: "Clean along a stretch" },
+            ] as const).map((opt) => (
+              <button
+                key={opt.label}
+                type="button"
+                role="tab"
+                aria-selected={showRoutePicker === opt.route}
+                onClick={() => {
+                  setShowRoutePicker(opt.route);
+                  if (!opt.route) setRoute(null);
+                }}
+                className={`min-h-12 rounded-full px-3 text-sm font-bold transition-[background-color,color] duration-150 touch-manipulation ${showRoutePicker === opt.route ? "bg-zinc-100 text-zinc-900" : "text-zinc-400 hover:text-zinc-200"}`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+          <div className="flex items-start justify-between gap-2 -mt-1">
+            <p className="min-w-0 flex-1 text-xs text-zinc-400">
+              {showRoutePicker
+                ? "Jump to the area first, then tap the map to draw the route. Your first point (green dot) is the meetup spot and where \"Get directions\" goes, not the searched address."
+                : "Search for an address, or tap the map to drop the pin."}
+            </p>
+            <InlineTip title="Spot or route">
+              <p><span className="font-semibold text-zinc-200">One spot:</span> everyone meets at a single address or pin.</p>
+              <p><span className="font-semibold text-zinc-200">A route:</span> you draw a stretch of street or trail to clean along. The first point you draw (the green dot) is where people meet and where &quot;Get directions&quot; goes. Anyone along the route can check in.</p>
+            </InlineTip>
+          </div>
+        </>
+      )}
 
       <div className="space-y-2">
         <label className="block text-sm font-semibold text-zinc-200">{showRoutePicker ? "Where is the route?" : "Find the spot"}</label>
@@ -458,6 +469,13 @@ export default function CreateCleanupEventForm({
         )
       ) : (
         <BusinessLocationMapPicker lat={lat} lng={lng} onChange={(newLat, newLng) => { setLat(newLat); setLng(newLng); }} locationNoun="event" square />
+      )}
+      {showRoutePicker && (
+        <p className="rounded-2xl bg-zinc-800/60 px-4 py-3 text-xs text-zinc-300">
+          {mode === "edit"
+            ? "Need more than one route? You can add them from the event page."
+            : "Need more than one route? Draw one here, then add the others from the event page after you create it."}
+        </p>
       )}
 
       {fullAddress && (

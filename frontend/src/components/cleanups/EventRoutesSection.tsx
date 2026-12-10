@@ -36,7 +36,7 @@ export default function EventRoutesSection({
     <div className="space-y-2">
       <h3 className="flex items-center gap-1.5 text-sm font-semibold text-zinc-200">
         <span aria-hidden="true">🗺️</span>
-        Routes ({routeCount})
+        Tracked routes ({routeCount})
       </h3>
       {routes === null ? (
         <div className="w-full h-[320px] rounded-lg bg-zinc-900 animate-pulse" />
