@@ -313,6 +313,7 @@ function CampaignsTab({ campaigns, setCampaigns }: {
   };
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     checkRecomputePending();
   }, []);
 
@@ -666,12 +667,12 @@ function CampaignsTab({ campaigns, setCampaigns }: {
                   {spendableImpact.enabled
                     ? "Contributions/reports on this campaign will start counting toward redeemable balances."
                     : "Contributions/reports on this campaign will stop counting toward redeemable balances."}
-                  {" "}This only changes the rule going forward — no one's balance changes yet. The preview below shows what
-                  would happen the next time you run &ldquo;Recompute all balances&rdquo;; you'll need to run that separately
+                  {" "}This only changes the rule going forward — no one&apos;s balance changes yet. The preview below shows what
+                  would happen the next time you run &ldquo;Recompute all balances&rdquo;; you&apos;ll need to run that separately
                   afterward to actually apply it and notify affected users.
                 </p>
                 {spendableImpact.users.length === 0 ? (
-                  <p className="text-xs text-zinc-600">No users would be affected — everyone's spendable balance already matches what it would be.</p>
+                  <p className="text-xs text-zinc-600">No users would be affected — everyone&apos;s spendable balance already matches what it would be.</p>
                 ) : (
                   <div className="border border-zinc-800 rounded-lg overflow-x-auto shadow-elevation-1">
                     <table className="w-full text-xs">
@@ -1683,10 +1684,10 @@ function CleanupEventWipeTool() {
 
   return (
     <div className="border border-red-900/60 rounded-xl p-5 bg-red-950/10 space-y-3 mt-6 shadow-elevation-2">
-      <p className="text-sm font-semibold text-red-400">Reset a cleanup event's logged data</p>
+      <p className="text-sm font-semibold text-red-400">Reset a cleanup event&apos;s logged data</p>
       <p className="text-xs text-zinc-500 leading-relaxed">
         Use this to undo bad logging on a cleanup event — e.g. an individual log made before
-        "log group total" existed, followed by a group-total run that didn't cover everyone.
+        &ldquo;log group total&rdquo; existed, followed by a group-total run that didn&apos;t cover everyone.
         Wipes all contributions, the zip leader record, and group-log history for the event so
         it can be re-logged from scratch. Does not delete the event itself or its RSVPs.
       </p>
@@ -1931,12 +1932,14 @@ function BusinessAdminsManager({ businessId }: { businessId: string }) {
   };
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     loadAdmins();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [businessId]);
 
   useEffect(() => {
     if (query.trim().length < 2) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setResults([]);
       return;
     }
@@ -2005,7 +2008,7 @@ function BusinessAdminsManager({ businessId }: { businessId: string }) {
     <div className="space-y-2 border-t border-zinc-800 pt-3">
       <p className="text-xs font-semibold text-zinc-400 uppercase tracking-wider">Business admins</p>
       <p className="text-xs text-zinc-600">
-        Users granted access here can log in and manage this business's info and offers from{" "}
+        Users granted access here can log in and manage this business&apos;s info and offers from{" "}
         <span className="font-mono">/partners/dashboard</span>.
       </p>
       {admins === null ? (
@@ -3260,6 +3263,7 @@ function ModerationTab() {
   };
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     fetchQueue();
     fetchHistory();
   }, []);

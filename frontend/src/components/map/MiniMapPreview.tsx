@@ -45,7 +45,9 @@ export default function MiniMapPreview({
   const markerRef = useRef<maplibregl.Marker | null>(null);
   const isFirstStyleRender = useRef(true);
   const zoneIdRef = useRef(zoneCampaignId);
-  zoneIdRef.current = zoneCampaignId;
+  useEffect(() => {
+    zoneIdRef.current = zoneCampaignId;
+  }, [zoneCampaignId]);
 
   // style.load fires again after setStyle, so the overlay is re-added on map style changes
   const addZones = (m: maplibregl.Map) => {

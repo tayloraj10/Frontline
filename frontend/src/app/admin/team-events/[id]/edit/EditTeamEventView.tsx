@@ -241,6 +241,7 @@ export default function EditTeamEventView({
 
   useEffect(() => {
     if (organizerQuery.trim().length < 2) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setOrganizerResults([]);
       return;
     }
