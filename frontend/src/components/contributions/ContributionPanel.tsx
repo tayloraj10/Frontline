@@ -26,6 +26,7 @@ import { useNearbyPartners } from "@/lib/nearbyPartners";
 import CohostGroupPicker from "@/components/cleanups/CohostGroupPicker";
 import SponsoredAreaPicker, { useSponsoredAreas } from "@/components/cleanups/SponsoredAreaPicker";
 import Lightbox from "@/components/Lightbox";
+import ExpandableMiniMap from "@/components/map/ExpandableMiniMap";
 import IconButton from "@/components/ui/IconButton";
 import { GuidedStepper, StepperNav, ViewModeToggle, type GuidedStep } from "@/components/ui/GuidedStepper";
 import FlowSheet, { FlowFooter, FlowHidden } from "@/components/ui/FlowSheet";
@@ -1309,21 +1310,33 @@ function ContributeModal({
         )}
 
       {joinedTeamEvent && (
-        <label className="flex items-start gap-2 min-h-11 px-3 py-2 rounded-lg border border-emerald-800/60 bg-emerald-950/30 text-xs text-emerald-300 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={useTeamEvent}
-            onChange={(e) => setUseTeamEvent(e.target.checked)}
-            className="mt-0.5 shrink-0"
-          />
-          <span>
-            🏁 Count this toward <span className="font-semibold text-emerald-200">{joinedTeamEvent.title}</span>?
-            <span className="block text-emerald-400/70 mt-0.5">
+        <label
+          className={`flex min-h-14 cursor-pointer items-center gap-3 rounded-2xl px-3.5 py-3 ring-1 ring-inset transition-colors touch-manipulation ${
+            useTeamEvent ? "bg-emerald-400/10 ring-emerald-400/40" : "bg-zinc-800/50 ring-zinc-700/50"
+          }`}
+        >
+          <span className="min-w-0 flex-1">
+            <span className={`block text-[11px] font-bold uppercase tracking-wider ${useTeamEvent ? "text-emerald-400" : "text-zinc-500"}`}>
+              🏁 Count toward team event
+            </span>
+            <span className="block text-sm font-semibold text-zinc-100 break-words">{joinedTeamEvent.title}</span>
+            <span className="mt-0.5 block text-xs text-zinc-400">
               {joinedTeamEvent.submission_mode === "automatic"
-                ? "Counts toward your team automatically while this event is active. Uncheck to log separately."
+                ? "Counts for your team automatically. Switch off to log separately."
                 : "No bonus multiplier applies to team-event cleanups."}
               {joinedTeamEvent.requires_photo && " A photo is required for this event."}
             </span>
+          </span>
+          <input type="checkbox" checked={useTeamEvent} onChange={(e) => setUseTeamEvent(e.target.checked)} className="peer sr-only" />
+          <span
+            aria-hidden
+            className={`relative h-7 w-12 shrink-0 rounded-full transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-emerald-300 ${
+              useTeamEvent ? "bg-emerald-500" : "bg-zinc-700"
+            }`}
+          >
+            <span
+              className={`absolute left-1 top-1 h-5 w-5 rounded-full bg-white transition-transform ${useTeamEvent ? "translate-x-5" : ""}`}
+            />
           </span>
         </label>
       )}
@@ -1447,14 +1460,6 @@ function ContributeModal({
               Adjusted: {overrideCoords.latitude.toFixed(5)}, {overrideCoords.longitude.toFixed(5)}
             </div>
           )}
-          {gps.status === "success" && gps.coords && (
-            <button
-              onClick={() => onEnterPinPicker(photos.length > 0 || existingPhotoUrls.length > 0)}
-              className="mt-2 self-start inline-flex items-center min-h-11 px-4 rounded-full bg-zinc-800 hover:bg-zinc-700 text-sm font-semibold text-zinc-200 active:scale-[0.97] transition-[background-color,transform] duration-150 touch-manipulation"
-            >
-              {overrideCoords ? "Reposition on map" : "Place pin on map"}
-            </button>
-          )}
           {isCleanup && gps.status === "success" && gps.coords && (
             <div className="mt-2 flex items-center gap-2 px-3 py-1 rounded-lg border border-amber-800/60 bg-amber-950/30 text-[10px] text-amber-300">
               {photos.length > 0 || existingPhotoUrls.length > 0
@@ -1464,13 +1469,28 @@ function ContributeModal({
           )}
           {submitCoords && (
             <div className="mt-2">
-              <MiniMapPreview
+              <ExpandableMiniMap
                 lat={submitCoords.latitude}
                 lng={submitCoords.longitude}
                 styleId={activeMapStyle}
+                you={gps.coords}
+                onMovePin={
+                  gps.status === "success" && gps.coords
+                    ? () => onEnterPinPicker(photos.length > 0 || existingPhotoUrls.length > 0)
+                    : undefined
+                }
                 zoneCampaignId={isCleanup && photos.length === 0 && existingPhotoUrls.length === 0 ? campaignId : undefined}
               />
             </div>
+          )}
+          {gps.status === "success" && gps.coords && (
+            <button
+              type="button"
+              onClick={() => onEnterPinPicker(photos.length > 0 || existingPhotoUrls.length > 0)}
+              className="mt-2 flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl border border-emerald-400/50 bg-emerald-400/10 px-4 text-sm font-bold text-emerald-300 hover:bg-emerald-400/20 active:scale-[0.98] transition-[background-color,transform] duration-150 touch-manipulation"
+            >
+              📍 {overrideCoords ? "Move the pin again" : "Wrong spot? Move the pin"}
+            </button>
           )}
         </div>
       )}
@@ -4541,7 +4561,8 @@ export default function ContributionPanel({
   // local state (photos, bag counts, notes…) survives the pin-drag round trip — it used to
   // be unmounted via setMode(null) here, which wiped that state on every reposition.
   useEffect(() => {
-    if (prevPinPickerActiveRef.current && !pinPickerActive) {
+    // No placed coords means the picker was cancelled, so keep whatever pin was already set.
+    if (prevPinPickerActiveRef.current && !pinPickerActive && placedPinCoords) {
       if (mode === "report") {
         setReportOverrideCoords(placedPinCoords);
       } else if (mode === "contribute") {
@@ -4584,23 +4605,23 @@ export default function ContributionPanel({
     // A submitted photo stands in for the zip-boundary check as proof of location, so
     // attaching one first lets the pin roam freely instead of snapping back to the zip
     // the user's GPS started in.
-    onEnterPinPicker(coords, !isSolarpunk && !hasPhoto, `Drag the pin to your exact ${noun} location`);
+    onEnterPinPicker(coords, !isSolarpunk && !hasPhoto, `Tap the map or drag the pin\nto your exact ${noun} location`);
   };
 
   const handleEnterPinPickerForSolarpunkPhoto = () => {
     const coords = solarpunkPhotoOverrideCoords ?? gps.coords;
     if (!coords) return;
-    onEnterPinPicker(coords, false, "Drag the pin to where you spotted it");
+    onEnterPinPicker(coords, false, "Tap the map or drag the pin\nto where you spotted it");
   };
 
   const handleEnterPinPickerForReport = () => {
     const coords = reportOverrideCoords ?? gps.coords;
     if (!coords) return;
-    onEnterPinPicker(coords, false, "Drag the pin to the trash location");
+    onEnterPinPicker(coords, false, "Tap the map or drag the pin\nto the trash location");
   };
 
   const handleEnterPinPickerForHostEvent = (coords: Coords) => {
-    onEnterPinPicker(coords, false, "Drag the pin to the event location");
+    onEnterPinPicker(coords, false, "Tap the map or drag the pin\nto the event location");
   };
 
   const handleEnterRoutePickerForContribute = () => {

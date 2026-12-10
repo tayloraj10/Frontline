@@ -46,6 +46,13 @@ Last updated: 2026-09-13.
 - View route/pin, address, "get directions," "show on map."
 - At an organizer-total event, no self-log action is offered — the organizer logs the team total.
 
+### Team Events
+- Browse team events (`/team-events`) and join a team as yourself or on behalf of a group you admin, and switch between the two.
+- Count a cleanup toward your team when logging it.
+- Event stats page: ranked team scoreboard (expand a team to see its groups and individuals), event totals, top contributors, leaderboards, an area map with a dot for each logged cleanup (tap an area in the list to zoom to it) and a shareable team card.
+- Organizers and admins review submissions: enlarge photos, see the location or route on a map with the team areas and an inside or outside check, edit counts, mark as reviewed, flag with an optional reason only organizers see (stops counting toward scores, reversible) or delete. They can also export all event data (teams, participants, submissions) as CSV or Excel.
+- Public photo gallery of event submissions, filterable by team, with photo reporting for signed-in users.
+
 ### Hire, Earn and Pooled Sponsorships (behind the payments gate)
 - Earn tab: toggle between sponsored sites (map and list) and neighbor jobs (map and list). Fund tab (placeholder name, formerly Hire): post a job, browse cleaners, view bookings, sponsor a site or area, crowdfund a pool, with a plain-language guide to sponsoring versus hiring. Impact is its own tab.
 - Sponsoring a site or area is open to additions by default (neighbors can add money from the list or a map popup, shown as a + on map markers); the sponsor can choose sole credit instead. Site and area pages list "Who chipped in" (the sponsor plus everyone who added money, with amounts); pool pages show the same for contributions. Pools are community crowdfunding for larger projects.

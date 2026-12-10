@@ -1,5 +1,15 @@
 {
   "unreleased": [
+    "Reviewing team event submissions: the location map now shows each team's area and says whether the submission is inside it.",
+    "Team event organizers can add a reason when flagging a submission.",
+    "Team events: tap an area under the stats map to zoom to it.",
+    "Team event exports are now one complete CSV or Excel download for organizers, with a note on what is included.",
+    "Team events: the stats page has a real scoreboard, a top contributors podium and dots on the map showing where cleanups happened.",
+    "Team event organizers can now mark submissions as reviewed or flag them, enlarge submission photos and switch the map style.",
+    "Team events have a new look: live events show how many days are left, teams are ranked in their own colors, and stats are easier to scan.",
+    "Team events: browse submitted photos by team, tap photos to enlarge them, share a redesigned team card, and switching back to joining as yourself now works.",
+    "When logging a cleanup you can open the location map full screen, and moving the pin is much easier to find.",
+    "Cancelling while moving the map pin now keeps the spot you had already picked.",
     "New \"What's new\" in your profile menu shows what changed in each release, with a dot when there is something you have not seen.",
     "Cleanup event organizers now get a heads up when an event time looks off, such as an AM/PM mix-up or a 12 hour cleanup, both while creating it and on the event page.",
     "The app header now shows the Frontline logo.",

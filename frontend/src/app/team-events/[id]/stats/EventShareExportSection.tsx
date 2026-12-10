@@ -1,12 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { formatPoints } from "@/lib/formatPoints";
+import { useEffect, useMemo, useState } from "react";
+import { Info } from "lucide-react";
 import { downloadImage, shareImage } from "@/lib/share";
 import { canReviewTeamEvent, getTeamEventAdminSummary, type StatsInterval, type TeamEventAdminSummary } from "@/lib/teamEvents";
 import { resolveTeamColor } from "@/lib/teamColors";
-import { paintCardBackground, CARD_BG_STYLES, type CardBgStyle } from "@/lib/cardBackground";
-import ShareCard from "@/components/team-events/ShareCard";
+import { CARD_BG_STYLES, type CardBgStyle } from "@/lib/cardBackground";
+import { renderTeamEventShareCard, type TeamEventShareCardOptions } from "@/lib/teamEventShareCard";
 import BodyPortal from "@/components/ui/BodyPortal";
 
 const INTERVALS: { value: StatsInterval; label: string }[] = [
@@ -15,6 +15,9 @@ const INTERVALS: { value: StatsInterval; label: string }[] = [
   { value: "month", label: "This month" },
   { value: "all", label: "All time" },
 ];
+
+const exportButtonCls =
+  "touch-manipulation active:scale-[0.97] min-h-11 flex-1 text-xs font-semibold text-zinc-200 border border-zinc-800 rounded-lg px-3";
 
 interface EventTeam {
   id: string;
@@ -35,157 +38,6 @@ function proxiedImageUrl(url: string): string {
   return `/api/image-proxy?url=${encodeURIComponent(url)}`;
 }
 
-function loadImage(src: string): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error("image load failed"));
-    img.src = src;
-  });
-}
-
-function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.arcTo(x + w, y, x + w, y + h, r);
-  ctx.arcTo(x + w, y + h, x, y + h, r);
-  ctx.arcTo(x, y + h, x, y, r);
-  ctx.arcTo(x, y, x + w, y, r);
-  ctx.closePath();
-}
-
-function fillTruncatedText(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, maxWidth: number) {
-  let t = text;
-  if (ctx.measureText(t).width > maxWidth) {
-    while (t.length > 1 && ctx.measureText(`${t}…`).width > maxWidth) t = t.slice(0, -1);
-    t = `${t}…`;
-  }
-  ctx.fillText(t, x, y);
-}
-
-async function drawCircularLogo(ctx: CanvasRenderingContext2D, url: string, cx: number, cy: number, size: number) {
-  try {
-    const img = await loadImage(url);
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(cx, cy, size / 2, 0, Math.PI * 2);
-    ctx.clip();
-    ctx.drawImage(img, cx - size / 2, cy - size / 2, size, size);
-    ctx.restore();
-    ctx.strokeStyle = "rgba(255,255,255,0.15)";
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.arc(cx, cy, size / 2, 0, Math.PI * 2);
-    ctx.stroke();
-  } catch {
-    // Logo failed to load -- skip it rather than let one bad image blank the whole card.
-  }
-}
-
-/** Canvas-drawn (not DOM/SVG capture) share card for a single team's standing in a
- * team event -- shows both the event logo and the team's own logo, scoped to only
- * that team's event submissions. See GroupStatsView.tsx's renderShareCardSnapshot
- * for why this is drawn manually instead of captured from the DOM (iOS Safari blanks
- * captured logos). */
-async function renderTeamEventShareCard(opts: {
-  eventTitle: string;
-  eventLogoUrl: string | null;
-  teamName: string;
-  teamLogoUrl: string | null;
-  teamColor: string | null;
-  totalValue: number;
-  submissionCount: number;
-  intervalLabel: string;
-  bgStyle: CardBgStyle;
-}): Promise<string> {
-  const BASE = 360;
-  const SCALE = 3;
-  const canvas = document.createElement("canvas");
-  canvas.width = BASE * SCALE;
-  canvas.height = BASE * SCALE;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error("2d context unavailable");
-  ctx.scale(SCALE, SCALE);
-
-  roundRect(ctx, 0, 0, BASE, BASE, 16);
-  ctx.clip();
-
-  const teamColor = opts.teamColor || "#065f46";
-  paintCardBackground(ctx, BASE, teamColor, opts.bgStyle);
-
-  const pad = 28;
-  const logoSize = 40;
-
-  let textX = pad;
-  const logos = [opts.eventLogoUrl, opts.teamLogoUrl].filter((u): u is string => !!u);
-  if (logos.length > 0) {
-    let cx = pad + logoSize / 2;
-    const cy = pad + logoSize / 2;
-    for (const url of logos) {
-      await drawCircularLogo(ctx, url, cx, cy, logoSize);
-      cx += logoSize + 8;
-    }
-    textX = pad + logos.length * logoSize + (logos.length - 1) * 8 + 12;
-  }
-
-  const textMaxWidth = BASE - pad - textX;
-  ctx.textBaseline = "alphabetic";
-
-  const line1Y = pad + 10;
-  ctx.fillStyle = "#fff";
-  ctx.font = "700 11px sans-serif";
-  fillTruncatedText(ctx, opts.intervalLabel.toUpperCase(), textX, line1Y, textMaxWidth);
-
-  const line2Y = line1Y + 22;
-  ctx.fillStyle = "#fafafa";
-  ctx.font = "900 20px sans-serif";
-  fillTruncatedText(ctx, opts.teamName, textX, line2Y, textMaxWidth);
-
-  const line3Y = line2Y + 16;
-  ctx.fillStyle = "#a1a1aa";
-  ctx.font = "400 12px sans-serif";
-  fillTruncatedText(ctx, opts.eventTitle, textX, line3Y, textMaxWidth);
-
-  const items: { value: string; label: string }[] = [
-    { value: formatPoints(opts.totalValue), label: "points" },
-    { value: opts.submissionCount.toLocaleString(), label: "submissions" },
-  ];
-
-  const gap = 8;
-  const cols = 2;
-  const cellH = 64;
-  const colWidth = (BASE - pad * 2 - gap * (cols - 1)) / cols;
-  const headerBottom = pad + logoSize;
-  const footerTop = BASE - pad - 14;
-  const gridTop = headerBottom + Math.max(0, (footerTop - headerBottom - cellH) / 2);
-
-  ctx.textAlign = "center";
-  items.forEach((item, i) => {
-    const x = pad + i * (colWidth + gap);
-    const cx = x + colWidth / 2;
-    const cy = gridTop + cellH / 2;
-
-    ctx.fillStyle = "rgba(0,0,0,0.35)";
-    roundRect(ctx, x, gridTop, colWidth, cellH, 8);
-    ctx.fill();
-
-    ctx.font = "900 22px sans-serif";
-    ctx.fillStyle = "#fff";
-    ctx.fillText(item.value, cx, cy - 2);
-
-    ctx.font = "600 10px sans-serif";
-    ctx.fillStyle = "#d4d4d8";
-    ctx.fillText(item.label.toUpperCase(), cx, cy + 18);
-  });
-  ctx.textAlign = "left";
-
-  ctx.fillStyle = "#fff";
-  ctx.font = "900 10px sans-serif";
-  ctx.fillText("FRONTLINE", pad, BASE - pad);
-
-  return canvas.toDataURL("image/png");
-}
-
 export default function EventShareExportSection({ teamEventId, eventTitle, eventLogoUrl, teams, userId }: Props) {
   const [interval, setInterval] = useState<StatsInterval>("all");
   const [data, setData] = useState<TeamEventAdminSummary | null>(null);
@@ -195,6 +47,7 @@ export default function EventShareExportSection({ teamEventId, eventTitle, event
   const [shareBusy, setShareBusy] = useState<"share" | "download" | null>(null);
   const [bgStyle, setBgStyle] = useState<CardBgStyle>("vertical");
   const [canManage, setCanManage] = useState(false);
+  const [exportInfoOpen, setExportInfoOpen] = useState(false);
 
   const fastapiUrl = process.env.NEXT_PUBLIC_FASTAPI_URL;
 
@@ -221,19 +74,41 @@ export default function EventShareExportSection({ teamEventId, eventTitle, event
 
   const intervalLabel = INTERVALS.find((i) => i.value === interval)?.label ?? "All time";
 
-  async function renderCardBlob(): Promise<Blob | null> {
-    if (!selectedTeam || !selectedTeamStats) return null;
-    const dataUrl = await renderTeamEventShareCard({
+  const cardOptions = useMemo<TeamEventShareCardOptions | null>(() => {
+    if (!selectedTeam || !selectedTeamStats || !data) return null;
+    const ahead = data.teams.filter((t) => t.total_value > selectedTeamStats.total_value).length;
+    return {
       eventTitle,
-      eventLogoUrl: eventLogoUrl ? proxiedImageUrl(eventLogoUrl) : null,
+      eventImageUrl: eventLogoUrl ? proxiedImageUrl(eventLogoUrl) : null,
       teamName: selectedTeam.name,
       teamLogoUrl: selectedTeam.logo_url ? proxiedImageUrl(selectedTeam.logo_url) : null,
-      teamColor: selectedTeam.color ? resolveTeamColor(selectedTeam.color) : null,
+      teamColor: selectedTeam.color ? resolveTeamColor(selectedTeam.color) : "#065f46",
       totalValue: selectedTeamStats.total_value,
       submissionCount: selectedTeamStats.submission_count,
+      memberCount: selectedTeamStats.participant_count,
+      rank: selectedTeamStats.total_value > 0 ? ahead + 1 : null,
       intervalLabel,
       bgStyle,
+    };
+  }, [selectedTeam, selectedTeamStats, data, eventTitle, eventLogoUrl, intervalLabel, bgStyle]);
+
+  // The preview is the exported image itself, so the two can never drift apart.
+  const [preview, setPreview] = useState<{ options: TeamEventShareCardOptions; url: string } | null>(null);
+
+  useEffect(() => {
+    if (!previewOpen || !cardOptions) return;
+    let cancelled = false;
+    renderTeamEventShareCard(cardOptions).then((url) => {
+      if (!cancelled) setPreview({ options: cardOptions, url });
     });
+    return () => {
+      cancelled = true;
+    };
+  }, [previewOpen, cardOptions]);
+
+  async function renderCardBlob(): Promise<Blob | null> {
+    if (!cardOptions) return null;
+    const dataUrl = await renderTeamEventShareCard(cardOptions);
     const res = await fetch(dataUrl);
     return res.blob();
   }
@@ -265,69 +140,35 @@ export default function EventShareExportSection({ teamEventId, eventTitle, event
     }
   }
 
-  function exportCsv() {
-    const qs = new URLSearchParams({ interval });
-    window.open(`${fastapiUrl}/api/team-events/${teamEventId}/export.csv?${qs}`, "_blank");
-  }
-
-  function exportXlsx() {
-    const qs = new URLSearchParams({ interval });
-    window.open(`${fastapiUrl}/api/team-events/${teamEventId}/export.xlsx?${qs}`, "_blank");
-  }
-
-  function exportFullCsv() {
+  function exportData(format: "csv" | "xlsx") {
     if (!userId) return;
     const qs = new URLSearchParams({ requesting_user_id: userId });
-    window.open(`${fastapiUrl}/api/team-events/${teamEventId}/export/full.csv?${qs}`, "_blank");
-  }
-
-  function exportFullXlsx() {
-    if (!userId) return;
-    const qs = new URLSearchParams({ requesting_user_id: userId });
-    window.open(`${fastapiUrl}/api/team-events/${teamEventId}/export/full.xlsx?${qs}`, "_blank");
+    window.open(`${fastapiUrl}/api/team-events/${teamEventId}/export/full.${format}?${qs}`, "_blank");
   }
 
   return (
     <div>
-      <div className="flex gap-1.5 overflow-x-auto -mx-1 px-1 mb-4">
-        {INTERVALS.map((opt) => (
-          <button
-            key={opt.value}
-            type="button"
-            className={`touch-manipulation active:scale-[0.97] shrink-0 px-2.5 py-1 text-xs font-semibold rounded-full border transition-colors ${
-              interval === opt.value ? "border-sky-500 text-sky-400 bg-sky-500/10" : "border-zinc-800 text-zinc-500"
-            }`}
-            onClick={() => setInterval(opt.value)}
-          >
-            {opt.label}
-          </button>
-        ))}
-      </div>
-
-      {error && <p className="text-sm text-red-400 mb-4">Failed to load export data.</p>}
+      {error && <p className="text-sm text-red-400 mb-4">Failed to load team stats.</p>}
 
       {data && (
         <div className="space-y-4">
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={exportCsv}
-              className="touch-manipulation active:scale-[0.97] flex-1 text-xs font-semibold text-zinc-200 border border-zinc-800 rounded-lg px-3 py-2"
-            >
-              Export CSV
-            </button>
-            <button
-              type="button"
-              onClick={exportXlsx}
-              className="touch-manipulation active:scale-[0.97] flex-1 text-xs font-semibold text-zinc-200 border border-zinc-800 rounded-lg px-3 py-2"
-            >
-              Export Excel
-            </button>
-          </div>
-
           {teams.length > 0 && (
             <div className="rounded-[20px] p-4 bg-zinc-900">
               <h3 className="text-xs font-bold text-zinc-500 uppercase tracking-wider mb-3">Share a team&apos;s card</h3>
+              <div className="flex gap-1.5 overflow-x-auto -mx-1 px-1 mb-3">
+                {INTERVALS.map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    className={`touch-manipulation active:scale-[0.97] shrink-0 min-h-9 px-3 text-xs font-semibold rounded-full border transition-colors ${
+                      interval === opt.value ? "border-emerald-400/60 text-emerald-400 bg-emerald-400/10" : "border-zinc-800 text-zinc-500"
+                    }`}
+                    onClick={() => setInterval(opt.value)}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
               <select
                 value={selectedTeamId}
                 onChange={(e) => setSelectedTeamId(e.target.value)}
@@ -379,17 +220,12 @@ export default function EventShareExportSection({ teamEventId, eventTitle, event
                   </div>
 
                   <div className="flex justify-center">
-                    <ShareCard
-                      eventTitle={eventTitle}
-                      eventLogoUrl={eventLogoUrl ? proxiedImageUrl(eventLogoUrl) : null}
-                      teamName={selectedTeam.name}
-                      teamLogoUrl={selectedTeam.logo_url ? proxiedImageUrl(selectedTeam.logo_url) : null}
-                      teamColor={selectedTeam.color ? resolveTeamColor(selectedTeam.color) : "#065f46"}
-                      intervalLabel={intervalLabel}
-                      totalValue={selectedTeamStats.total_value}
-                      submissionCount={selectedTeamStats.submission_count}
-                      bgStyle={bgStyle}
-                    />
+                    {preview && preview.options === cardOptions ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={preview.url} alt={`Share card for ${selectedTeam.name}`} className="aspect-square w-full" />
+                    ) : (
+                      <div className="aspect-square w-full animate-pulse rounded-[20px] bg-zinc-900" />
+                    )}
                   </div>
 
                   <div className="mt-4 flex gap-2">
@@ -415,22 +251,39 @@ export default function EventShareExportSection({ teamEventId, eventTitle, event
 
           {canManage && (
             <div>
-              <h3 className="text-xs font-bold text-zinc-500 uppercase tracking-wider mb-2">Organizer export</h3>
-              <p className="text-xs text-zinc-600 mb-2">Full raw data for the whole event: all participants and all submissions.</p>
-              <div className="flex gap-2">
+              <div className="flex items-center gap-1">
+                <h3 className="text-xs font-bold text-zinc-500 uppercase tracking-wider">Organizer export</h3>
                 <button
                   type="button"
-                  onClick={exportFullCsv}
-                  className="touch-manipulation active:scale-[0.97] flex-1 text-xs font-semibold text-zinc-200 border border-zinc-800 rounded-lg px-3 py-2"
+                  onClick={() => setExportInfoOpen((open) => !open)}
+                  aria-label="What is in the export?"
+                  aria-expanded={exportInfoOpen}
+                  className={`inline-flex h-11 w-11 items-center justify-center touch-manipulation active:scale-95 ${
+                    exportInfoOpen ? "text-sky-300" : "text-zinc-500 hover:text-zinc-200"
+                  }`}
                 >
-                  Full export CSV
+                  <Info className="h-4 w-4" aria-hidden="true" />
                 </button>
-                <button
-                  type="button"
-                  onClick={exportFullXlsx}
-                  className="touch-manipulation active:scale-[0.97] flex-1 text-xs font-semibold text-zinc-200 border border-zinc-800 rounded-lg px-3 py-2"
-                >
-                  Full export Excel
+              </div>
+              {exportInfoOpen && (
+                <div className="mb-2 rounded-lg bg-zinc-900 px-3 py-2.5 text-xs text-zinc-400">
+                  <p className="font-semibold text-zinc-300">Both formats include:</p>
+                  <ul className="mt-1 list-disc space-y-1 pl-4">
+                    <li>Teams: points, submissions and member counts</li>
+                    <li>Points by contribution type</li>
+                    <li>Top 10 contributors</li>
+                    <li>Every participant: team, group represented and join date</li>
+                    <li>Every submission: date, person, team, type, points, review status and flag reason</li>
+                  </ul>
+                  <p className="mt-1">Always covers the whole event. Does not include photos or locations.</p>
+                </div>
+              )}
+              <div className="flex gap-2">
+                <button type="button" onClick={() => exportData("csv")} className={exportButtonCls}>
+                  Export CSV
+                </button>
+                <button type="button" onClick={() => exportData("xlsx")} className={exportButtonCls}>
+                  Export Excel
                 </button>
               </div>
             </div>

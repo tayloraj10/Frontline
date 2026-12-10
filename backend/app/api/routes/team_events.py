@@ -2,18 +2,20 @@ import csv
 import io
 import re
 from datetime import datetime, timezone
+from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from openpyxl import Workbook
-from pydantic import BaseModel, field_validator, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.database import get_db
 from app.services.admin_roles import has_admin_role
 from app.services.event_permissions import is_group_admin as _is_group_admin
+from app.services.game_settings import get_game_settings
 from app.services.stats_window import resolve_stats_window, trend_bucket_unit
 from app.services import stripe_mode
 
@@ -160,6 +162,8 @@ class OrganizerRequest(BaseModel):
 
 class PatchSubmissionRequest(BaseModel):
     requesting_user_id: UUID
+    review_status: Literal["pending", "approved", "flagged"] | None = None
+    review_note: str | None = Field(None, max_length=500)
     small_bags: int | None = None
     large_bags: int | None = None
     pounds: float | None = None
@@ -394,11 +398,11 @@ async def get_team_event_stats(team_event_id: UUID, db: AsyncSession = Depends(g
 
     roster_result = await db.execute(
         text("""
-            SELECT tep.team_id, tep.representing_group_id AS group_id, g.name AS group_name, COUNT(*) AS member_count
+            SELECT tep.team_id, tep.representing_group_id AS group_id, g.name AS group_name, g.image_url AS logo_url, g.slug, COUNT(*) AS member_count
             FROM team_event_participants tep
             JOIN groups g ON g.id = tep.representing_group_id
             WHERE tep.team_event_id = :id
-            GROUP BY tep.team_id, tep.representing_group_id, g.name
+            GROUP BY tep.team_id, tep.representing_group_id, g.name, g.image_url, g.slug
         """),
         {"id": str(team_event_id)},
     )
@@ -407,6 +411,8 @@ async def get_team_event_stats(team_event_id: UUID, db: AsyncSession = Depends(g
         group_stats[(str(r.team_id), str(r.group_id))] = {
             "group_id": str(r.group_id),
             "group_name": r.group_name,
+            "logo_url": r.logo_url,
+            "slug": r.slug,
             "member_count": r.member_count,
             "total_value": 0.0,
             "submission_count": 0,
@@ -436,8 +442,8 @@ async def get_team_event_stats(team_event_id: UUID, db: AsyncSession = Depends(g
             teams[team_id]["groups"].append(g)
 
     individuals_result = await db.execute(
-        text("""
-            SELECT tep.team_id, tep.user_id, p.username,
+        text(f"""
+            SELECT tep.team_id, tep.user_id, p.username, p.display_name, p.avatar_url, EXISTS (SELECT 1 FROM subscriptions sb WHERE sb.owner_type = 'user' AND sb.owner_id = tep.user_id AND sb.status IN ('active', 'trialing') AND sb.livemode = {stripe_mode.livemode_sql()}) AS is_plus,
                    COALESCE(SUM(c.value) FILTER (WHERE c.review_status IS DISTINCT FROM 'flagged'), 0) AS total_value,
                    COUNT(c.id) FILTER (WHERE c.review_status IS DISTINCT FROM 'flagged') AS submission_count
             FROM team_event_participants tep
@@ -445,7 +451,7 @@ async def get_team_event_stats(team_event_id: UUID, db: AsyncSession = Depends(g
             LEFT JOIN contributions c
                 ON c.team_event_id = tep.team_event_id AND c.user_id = tep.user_id
             WHERE tep.team_event_id = :id AND tep.representing_group_id IS NULL
-            GROUP BY tep.team_id, tep.user_id, p.username
+            GROUP BY tep.team_id, tep.user_id, p.username, p.display_name, p.avatar_url
         """),
         {"id": str(team_event_id)},
     )
@@ -455,6 +461,9 @@ async def get_team_event_stats(team_event_id: UUID, db: AsyncSession = Depends(g
             teams[team_id]["individuals"].append({
                 "user_id": str(r.user_id),
                 "username": r.username,
+                "display_name": r.display_name,
+                "avatar_url": r.avatar_url,
+                "is_plus": bool(r.is_plus),
                 "total_value": float(r.total_value),
                 "submission_count": r.submission_count,
             })
@@ -595,6 +604,31 @@ async def get_team_event_geo(team_event_id: UUID, db: AsyncSession = Depends(get
             "unit_type": r.unit_type,
             "total_value": float(r.total_value),
             "submission_count": r.submission_count,
+        }
+        for r in result.fetchall()
+    ]
+
+
+@router.get("/{team_event_id}/geo/points")
+async def get_team_event_geo_points(team_event_id: UUID, db: AsyncSession = Depends(get_db)):
+    """Where cleanups were logged, for the dots on the area map. Carries no submitter identity."""
+    await _get_event_or_404(db, team_event_id)
+    result = await db.execute(
+        text("""
+            SELECT c.team_event_team_id AS team_id, c.submitted_at,
+                   ST_Y(c.location::geometry) AS lat, ST_X(c.location::geometry) AS lng
+            FROM contributions c
+            WHERE c.team_event_id = :id AND c.location IS NOT NULL
+              AND c.review_status IS DISTINCT FROM 'flagged'
+        """),
+        {"id": str(team_event_id)},
+    )
+    return [
+        {
+            "team_id": str(r.team_id) if r.team_id else None,
+            "submitted_at": r.submitted_at,
+            "lat": r.lat,
+            "lng": r.lng,
         }
         for r in result.fetchall()
     ]
@@ -820,8 +854,7 @@ async def get_team_event_admin_summary(
     roster_result = await db.execute(
         text("""
             SELECT COUNT(DISTINCT tep.user_id) AS total_participants,
-                   COUNT(DISTINCT tep.representing_group_id) FILTER (WHERE tep.representing_group_id IS NOT NULL) AS total_groups,
-                   COUNT(DISTINCT tep.team_id) AS total_teams
+                   COUNT(DISTINCT tep.representing_group_id) FILTER (WHERE tep.representing_group_id IS NOT NULL) AS total_groups
             FROM team_event_participants tep
             WHERE tep.team_event_id = :id
         """),
@@ -931,7 +964,7 @@ async def get_team_event_admin_summary(
         "total_pounds": float(kpi_row.total_pounds),
         "total_participants": roster_row.total_participants,
         "total_groups": roster_row.total_groups,
-        "total_teams": roster_row.total_teams,
+        "total_teams": len(team_totals),
         "trend": [
             {"bucket_start": r.bucket_start, "total_value": float(r.total_value), "submission_count": r.submission_count}
             for r in trend_result.fetchall()
@@ -954,86 +987,6 @@ async def get_team_event_admin_summary(
             for r in top_contributors_result.fetchall()
         ],
     }
-
-
-@router.get("/{team_event_id}/export.csv")
-async def export_team_event_summary_csv(
-    team_event_id: UUID,
-    interval: str = Query("all"),
-    start_date: str | None = None,
-    end_date: str | None = None,
-    db: AsyncSession = Depends(get_db),
-):
-    """CSV export of the public stats summary -- teams, breakdown, and top contributors."""
-    summary = await get_team_event_admin_summary(team_event_id, interval, start_date, end_date, db)
-
-    buf = io.StringIO()
-    writer = csv.writer(buf)
-
-    writer.writerow(["Teams"])
-    writer.writerow(["team", "total_value", "submission_count", "participant_count"])
-    for t in summary["teams"]:
-        writer.writerow([t["name"], t["total_value"], t["submission_count"], t["participant_count"]])
-
-    writer.writerow([])
-    writer.writerow(["Breakdown by type"])
-    writer.writerow(["contribution_type", "total_value", "submission_count"])
-    for b in summary["breakdown"]:
-        writer.writerow([b["contribution_type"], b["total_value"], b["submission_count"]])
-
-    writer.writerow([])
-    writer.writerow(["Top contributors"])
-    writer.writerow(["username", "display_name", "total_value", "submission_count"])
-    for c in summary["top_contributors"]:
-        writer.writerow([c["username"], c["display_name"], c["total_value"], c["submission_count"]])
-
-    filename = f"team-event-{team_event_id}-stats-{interval}.csv"
-    return StreamingResponse(
-        iter([buf.getvalue()]),
-        media_type="text/csv",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
-    )
-
-
-@router.get("/{team_event_id}/export.xlsx")
-async def export_team_event_summary_xlsx(
-    team_event_id: UUID,
-    interval: str = Query("all"),
-    start_date: str | None = None,
-    end_date: str | None = None,
-    db: AsyncSession = Depends(get_db),
-):
-    """Excel export of the public stats summary -- same shape as the CSV export."""
-    summary = await get_team_event_admin_summary(team_event_id, interval, start_date, end_date, db)
-
-    wb = Workbook()
-
-    ws_teams = wb.active
-    ws_teams.title = "Teams"
-    ws_teams.append(["team", "total_value", "submission_count", "participant_count"])
-    for t in summary["teams"]:
-        ws_teams.append([t["name"], t["total_value"], t["submission_count"], t["participant_count"]])
-
-    ws_breakdown = wb.create_sheet("Breakdown")
-    ws_breakdown.append(["contribution_type", "total_value", "submission_count"])
-    for b in summary["breakdown"]:
-        ws_breakdown.append([b["contribution_type"], b["total_value"], b["submission_count"]])
-
-    ws_contributors = wb.create_sheet("Top Contributors")
-    ws_contributors.append(["username", "display_name", "total_value", "submission_count"])
-    for c in summary["top_contributors"]:
-        ws_contributors.append([c["username"], c["display_name"], c["total_value"], c["submission_count"]])
-
-    buf = io.BytesIO()
-    wb.save(buf)
-    buf.seek(0)
-
-    filename = f"team-event-{team_event_id}-stats-{interval}.xlsx"
-    return StreamingResponse(
-        iter([buf.getvalue()]),
-        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
-    )
 
 
 async def _fetch_team_event_full_export_data(db: AsyncSession, team_event_id: UUID) -> dict:
@@ -1071,7 +1024,11 @@ async def _fetch_team_event_full_export_data(db: AsyncSession, team_event_id: UU
     submissions_result = await db.execute(
         text("""
             SELECT c.id, c.submitted_at, c.user_id, p.username, p.display_name,
-                   c.team_event_team_id, t.name AS team_name, c.contribution_type, c.value, c.review_status
+                   c.team_event_team_id, t.name AS team_name, c.contribution_type, c.value, c.review_status,
+                   (SELECT e.review_note FROM team_event_submission_edits e
+                    WHERE e.contribution_id = c.id AND e.new_review_status = 'flagged'
+                      AND e.previous_review_status IS DISTINCT FROM 'flagged'
+                    ORDER BY e.created_at DESC LIMIT 1) AS flag_note
             FROM contributions c
             JOIN profiles p ON p.id = c.user_id
             LEFT JOIN team_event_teams t ON t.id = c.team_event_team_id
@@ -1090,11 +1047,52 @@ async def _fetch_team_event_full_export_data(db: AsyncSession, team_event_id: UU
             "contribution_type": r.contribution_type,
             "value": float(r.value) if r.value is not None else 0.0,
             "review_status": r.review_status,
+            "flag_note": r.flag_note if r.review_status == "flagged" else None,
         }
         for r in submissions_result.fetchall()
     ]
 
-    return {"teams": list(teams.values()), "participants": participants, "submissions": submissions}
+    summary = await get_team_event_admin_summary(team_event_id, "all", None, None, db)
+    totals = {t["team_id"]: t for t in summary["teams"]}
+
+    return {
+        "teams": [{**t, **totals.get(t["team_id"], {})} for t in teams.values()],
+        "breakdown": summary["breakdown"],
+        "top_contributors": summary["top_contributors"],
+        "participants": participants,
+        "submissions": submissions,
+    }
+
+
+def _full_export_sections(data: dict) -> list[tuple[str, list[str], list[list]]]:
+    """(title, header, rows) per section, shared by the CSV and Excel exports so they match."""
+    return [
+        (
+            "Teams",
+            ["team", "color", "total_value", "submission_count", "participant_count"],
+            [[t["name"], t["color"], t.get("total_value"), t.get("submission_count"), t.get("participant_count")] for t in data["teams"]],
+        ),
+        (
+            "Breakdown by type",
+            ["contribution_type", "total_value", "submission_count"],
+            [[b["contribution_type"], b["total_value"], b["submission_count"]] for b in data["breakdown"]],
+        ),
+        (
+            "Top contributors",
+            ["username", "display_name", "total_value", "submission_count"],
+            [[c["username"], c["display_name"], c["total_value"], c["submission_count"]] for c in data["top_contributors"]],
+        ),
+        (
+            "Participants",
+            ["username", "display_name", "team", "representing_group", "joined_at"],
+            [[p["username"], p["display_name"], p["team_name"], p["representing_group"], p["joined_at"]] for p in data["participants"]],
+        ),
+        (
+            "Submissions",
+            ["submitted_at", "username", "display_name", "team", "contribution_type", "value", "review_status", "flag_note"],
+            [[s["submitted_at"], s["username"], s["display_name"], s["team_name"], s["contribution_type"], s["value"], s["review_status"], s["flag_note"]] for s in data["submissions"]],
+        ),
+    ]
 
 
 @router.get("/{team_event_id}/export/full.csv")
@@ -1103,7 +1101,7 @@ async def export_team_event_full_csv(
     requesting_user_id: UUID = Query(...),
     db: AsyncSession = Depends(get_db),
 ):
-    """Full raw-data CSV export (all participants + all submissions) -- event organizers only."""
+    """CSV export of everything about the event (totals, participants, submissions). Organizers only."""
     await _get_event_or_404(db, team_event_id)
     if not await _can_manage_team_event(db, team_event_id, requesting_user_id):
         raise HTTPException(status_code=403, detail="Only event organizers can export the full event data.")
@@ -1113,22 +1111,12 @@ async def export_team_event_full_csv(
     buf = io.StringIO()
     writer = csv.writer(buf)
 
-    writer.writerow(["Teams"])
-    writer.writerow(["team", "color"])
-    for t in data["teams"]:
-        writer.writerow([t["name"], t["color"]])
-
-    writer.writerow([])
-    writer.writerow(["Participants"])
-    writer.writerow(["username", "display_name", "team", "representing_group", "joined_at"])
-    for p in data["participants"]:
-        writer.writerow([p["username"], p["display_name"], p["team_name"], p["representing_group"], p["joined_at"]])
-
-    writer.writerow([])
-    writer.writerow(["Submissions"])
-    writer.writerow(["submitted_at", "username", "display_name", "team", "contribution_type", "value", "review_status"])
-    for s in data["submissions"]:
-        writer.writerow([s["submitted_at"], s["username"], s["display_name"], s["team_name"], s["contribution_type"], s["value"], s["review_status"]])
+    for index, (title, header, rows) in enumerate(_full_export_sections(data)):
+        if index:
+            writer.writerow([])
+        writer.writerow([title])
+        writer.writerow(header)
+        writer.writerows(rows)
 
     filename = f"team-event-{team_event_id}-full-export.csv"
     return StreamingResponse(
@@ -1144,7 +1132,7 @@ async def export_team_event_full_xlsx(
     requesting_user_id: UUID = Query(...),
     db: AsyncSession = Depends(get_db),
 ):
-    """Full raw-data Excel export (all participants + all submissions) -- event organizers only."""
+    """Excel version of the CSV export. Organizers only."""
     await _get_event_or_404(db, team_event_id)
     if not await _can_manage_team_event(db, team_event_id, requesting_user_id):
         raise HTTPException(status_code=403, detail="Only event organizers can export the full event data.")
@@ -1153,21 +1141,12 @@ async def export_team_event_full_xlsx(
 
     wb = Workbook()
 
-    ws_teams = wb.active
-    ws_teams.title = "Teams"
-    ws_teams.append(["team", "color"])
-    for t in data["teams"]:
-        ws_teams.append([t["name"], t["color"]])
-
-    ws_participants = wb.create_sheet("Participants")
-    ws_participants.append(["username", "display_name", "team", "representing_group", "joined_at"])
-    for p in data["participants"]:
-        ws_participants.append([p["username"], p["display_name"], p["team_name"], p["representing_group"], p["joined_at"]])
-
-    ws_submissions = wb.create_sheet("Submissions")
-    ws_submissions.append(["submitted_at", "username", "display_name", "team", "contribution_type", "value", "review_status"])
-    for s in data["submissions"]:
-        ws_submissions.append([s["submitted_at"], s["username"], s["display_name"], s["team_name"], s["contribution_type"], s["value"], s["review_status"]])
+    wb.remove(wb.active)
+    for title, header, rows in _full_export_sections(data):
+        ws = wb.create_sheet(title)
+        ws.append(header)
+        for row in rows:
+            ws.append(row)
 
     buf = io.BytesIO()
     wb.save(buf)
@@ -1456,6 +1435,68 @@ async def get_scoreboard(team_event_id: UUID, db: AsyncSession = Depends(get_db)
     ]
 
 
+@router.get("/{team_event_id}/photos")
+async def list_event_photos(
+    team_event_id: UUID, viewer_user_id: UUID | None = None, db: AsyncSession = Depends(get_db)
+):
+    """Public photo gallery: every photo submitted to the event, newest first. Flagged
+    submissions, photos reported past the auto-hide threshold, and people the viewer
+    has blocked are left out."""
+    await _get_event_or_404(db, team_event_id)
+    settings = await get_game_settings(db)
+
+    result = await db.execute(
+        text("""
+            WITH photos AS (
+                SELECT c.id AS contribution_id, c.cleanup_id, c.user_id, c.team_event_team_id,
+                       c.submitted_at, u.url, u.position,
+                       u.url = ANY(COALESCE(cl.image_urls, '{}')) AS on_cleanup
+                FROM contributions c
+                LEFT JOIN cleanups cl ON cl.id = c.cleanup_id
+                CROSS JOIN LATERAL unnest(
+                    ARRAY[c.photo_url]::text[] || COALESCE(cl.image_urls, '{}')::text[]
+                ) WITH ORDINALITY AS u(url, position)
+                WHERE c.team_event_id = :id
+                  AND c.review_status IS DISTINCT FROM 'flagged'
+                  AND u.url IS NOT NULL AND u.url <> ''
+                  AND NOT EXISTS (
+                      SELECT 1 FROM blocked_users b
+                      WHERE b.blocker_id = CAST(:viewer AS uuid) AND b.blocked_id = c.user_id
+                  )
+            ),
+            unique_photos AS (
+                SELECT DISTINCT ON (contribution_id, url) * FROM photos
+                ORDER BY contribution_id, url, position
+            )
+            SELECT ph.contribution_id, ph.cleanup_id, ph.url, ph.on_cleanup,
+                   ph.team_event_team_id, p.username, p.display_name
+            FROM unique_photos ph
+            LEFT JOIN profiles p ON p.id = ph.user_id
+            WHERE (
+                SELECT COUNT(DISTINCT f.flagged_by_user_id) FROM content_flags f WHERE f.photo_url = ph.url
+            ) < :threshold
+            ORDER BY ph.submitted_at DESC, ph.contribution_id, ph.position
+        """),
+        {
+            "id": str(team_event_id),
+            "viewer": str(viewer_user_id) if viewer_user_id else None,
+            "threshold": int(settings.get("flag_auto_hide_threshold", 3)),
+        },
+    )
+    return [
+        {
+            "url": r.url,
+            "team_id": str(r.team_event_team_id) if r.team_event_team_id else None,
+            "username": r.username,
+            "display_name": r.display_name,
+            # What to send to /content-flags to report this photo
+            "content_type": "cleanup_log_photo" if r.on_cleanup else "contribution_photo",
+            "content_id": str(r.cleanup_id if r.on_cleanup else r.contribution_id),
+        }
+        for r in result.fetchall()
+    ]
+
+
 @router.get("/{team_event_id}/submissions")
 async def list_submissions(team_event_id: UUID, requesting_user_id: UUID, db: AsyncSession = Depends(get_db)):
     await _get_event_or_404(db, team_event_id)
@@ -1464,7 +1505,7 @@ async def list_submissions(team_event_id: UUID, requesting_user_id: UUID, db: As
 
     result = await db.execute(
         text("""
-            SELECT c.id, c.user_id, p.username, p.display_name,
+            SELECT c.id, c.user_id, p.username, p.display_name, p.avatar_url, c.review_status,
                    c.team_event_team_id, t.name AS team_name, t.color AS team_color,
                    c.contribution_type, c.value,
                    cl.metrics_small_bags, cl.metrics_large_bags, cl.metrics_pounds, cl.metrics_detail,
@@ -1472,7 +1513,11 @@ async def list_submissions(team_event_id: UUID, requesting_user_id: UUID, db: As
                    c.notes, c.submitted_at,
                    ST_Y(c.location::geometry) AS lat, ST_X(c.location::geometry) AS lng,
                    ST_AsGeoJSON(cl.route)::json AS route, cl.route_photos,
-                   g.name AS representing_group_name
+                   g.name AS representing_group_name,
+                   (SELECT e.review_note FROM team_event_submission_edits e
+                    WHERE e.contribution_id = c.id AND e.new_review_status = 'flagged'
+                      AND e.previous_review_status IS DISTINCT FROM 'flagged'
+                    ORDER BY e.created_at DESC LIMIT 1) AS flag_note
             FROM contributions c
             LEFT JOIN cleanups cl ON cl.id = c.cleanup_id
             LEFT JOIN profiles p ON p.id = c.user_id
@@ -1491,6 +1536,9 @@ async def list_submissions(team_event_id: UUID, requesting_user_id: UUID, db: As
             "user_id": str(r.user_id) if r.user_id else None,
             "username": r.username,
             "display_name": r.display_name,
+            "avatar_url": r.avatar_url,
+            "review_status": r.review_status or "pending",
+            "flag_note": r.flag_note if r.review_status == "flagged" else None,
             "team_id": str(r.team_event_team_id) if r.team_event_team_id else None,
             "team_name": r.team_name,
             "team_color": r.team_color,
@@ -1526,7 +1574,7 @@ async def patch_submission(
     prior_result = await db.execute(
         text("""
             SELECT c.cleanup_id, cl.metrics_small_bags AS small_bags, cl.metrics_large_bags AS large_bags,
-                   cl.metrics_pounds AS pounds, c.value
+                   cl.metrics_pounds AS pounds, c.value, c.review_status
             FROM contributions c
             LEFT JOIN cleanups cl ON cl.id = c.cleanup_id
             WHERE c.id = :id AND c.team_event_id = :team_event_id
@@ -1537,11 +1585,11 @@ async def patch_submission(
     if not prior:
         raise HTTPException(status_code=404, detail="Submission not found for this event")
 
-    fields = payload.model_dump(exclude={"requesting_user_id"}, exclude_none=True)
+    fields = payload.model_dump(exclude={"requesting_user_id", "review_note"}, exclude_none=True)
     if not fields:
         return {"updated": False}
 
-    contribution_fields = {k: v for k, v in fields.items() if k == "value"}
+    contribution_fields = {k: v for k, v in fields.items() if k in ("value", "review_status")}
     cleanup_fields = {
         {"small_bags": "metrics_small_bags", "large_bags": "metrics_large_bags", "pounds": "metrics_pounds"}[k]: v
         for k, v in fields.items()
@@ -1566,12 +1614,12 @@ async def patch_submission(
         text("""
             INSERT INTO team_event_submission_edits
                 (contribution_id, edited_by,
-                 previous_small_bags, previous_large_bags, previous_pounds, previous_value,
-                 new_small_bags, new_large_bags, new_pounds, new_value)
+                 previous_small_bags, previous_large_bags, previous_pounds, previous_value, previous_review_status,
+                 new_small_bags, new_large_bags, new_pounds, new_value, new_review_status, review_note)
             VALUES
                 (:contribution_id, :edited_by,
-                 :prev_small_bags, :prev_large_bags, :prev_pounds, :prev_value,
-                 :new_small_bags, :new_large_bags, :new_pounds, :new_value)
+                 :prev_small_bags, :prev_large_bags, :prev_pounds, :prev_value, :prev_review_status,
+                 :new_small_bags, :new_large_bags, :new_pounds, :new_value, :new_review_status, :review_note)
         """),
         {
             "contribution_id": str(contribution_id),
@@ -1580,6 +1628,9 @@ async def patch_submission(
             "prev_large_bags": prior.large_bags,
             "prev_pounds": prior.pounds,
             "prev_value": prior.value,
+            "prev_review_status": prior.review_status,
+            "new_review_status": fields.get("review_status", prior.review_status),
+            "review_note": (payload.review_note or "").strip() or None,
             "new_small_bags": fields.get("small_bags", prior.small_bags),
             "new_large_bags": fields.get("large_bags", prior.large_bags),
             "new_pounds": fields.get("pounds", prior.pounds),

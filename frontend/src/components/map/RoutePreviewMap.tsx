@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import maplibregl from "maplibre-gl";
+import { useTeamAreaLayers } from "./TeamAreas";
 import "maplibre-gl/dist/maplibre-gl.css";
 import IconButton from "@/components/ui/IconButton";
 import BodyPortal from "@/components/ui/BodyPortal";
@@ -334,6 +335,8 @@ function RouteMap({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useTeamAreaLayers(mapRef);
 
   // Style switcher — setStyle wipes sources/layers; re-add the route/point on style.load
   useEffect(() => {

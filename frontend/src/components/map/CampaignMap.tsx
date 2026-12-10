@@ -6160,7 +6160,7 @@ export default function CampaignMap({
 
       {pinPickerActive && (
         <>
-          <div className={`absolute top-14 sm:top-[calc(var(--map-top,0px)+0.75rem)] left-1/2 -translate-x-1/2 z-30 max-w-[calc(100%-1.5rem)] px-5 py-2.5 rounded-3xl text-center text-sm font-semibold shadow-elevation-3 backdrop-blur-md border transition-colors duration-200 ${outOfZoneWarning
+          <div className={`absolute top-14 sm:top-[calc(var(--map-top,0px)+0.75rem)] left-1/2 -translate-x-1/2 z-30 w-max max-w-[calc(100%-1.5rem)] whitespace-pre-line px-5 py-2.5 rounded-3xl text-center text-sm font-semibold shadow-elevation-3 backdrop-blur-md border transition-colors duration-200 ${outOfZoneWarning
             ? "leading-snug bg-red-950/95 text-red-200 border-red-400/50"
             : "bg-zinc-900/95 text-zinc-100 border-emerald-400/40"
             }`}>
@@ -6172,7 +6172,7 @@ export default function CampaignMap({
                   or attach a photo to place it anywhere
                 </>
               )
-              : pinPickerLabel ?? "Drag the pin to your exact cleanup location"}
+              : pinPickerLabel ?? "Tap the map or drag the pin\nto your exact cleanup location"}
           </div>
           <div className="absolute bottom-[calc(var(--bottom-nav-h,0px)+5rem)] left-1/2 -translate-x-1/2 z-30 flex items-center gap-1.5 p-1.5 rounded-full bg-zinc-950/95 backdrop-blur-md border border-zinc-700/60 shadow-elevation-3">
             <button

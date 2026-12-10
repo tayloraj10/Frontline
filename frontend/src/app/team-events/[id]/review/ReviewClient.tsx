@@ -7,10 +7,15 @@ import {
   deleteTeamEventSubmission,
   listTeamEventSubmissions,
   patchTeamEventSubmission,
+  type TeamEventReviewStatus,
   type TeamEventSubmission,
   type TeamEventTeam,
 } from "@/lib/teamEvents";
 import BodyPortal from "@/components/ui/BodyPortal";
+import { TeamAreasProvider } from "@/components/map/TeamAreas";
+import Avatar from "@/components/ui/Avatar";
+
+const Lightbox = dynamic(() => import("@/components/Lightbox"), { ssr: false });
 
 const MiniMapPreview = dynamic(() => import("@/components/map/MiniMapPreview"), {
   ssr: false,
@@ -35,6 +40,30 @@ function extractErrorMessage(err: unknown, fallback: string): string {
 
 const inputCls = "bg-zinc-950 border border-zinc-800 rounded-lg px-2 py-1.5 text-zinc-100 text-sm";
 
+const MAP_STYLES = [
+  { id: "outdoor", label: "Terrain", icon: "⛰️" },
+  { id: "streets", label: "Streets", icon: "🗺️" },
+  { id: "hybrid", label: "Satellite", icon: "🛰️" },
+];
+
+type StatusFilter = TeamEventReviewStatus | "all";
+
+const FILTERS: { value: StatusFilter; label: string }[] = [
+  { value: "pending", label: "To review" },
+  { value: "approved", label: "Reviewed" },
+  { value: "flagged", label: "Flagged" },
+  { value: "all", label: "All" },
+];
+
+const STATUS_BADGE: Record<TeamEventReviewStatus, { label: string; cls: string }> = {
+  pending: { label: "To review", cls: "bg-amber-400/10 text-amber-300" },
+  approved: { label: "Reviewed", cls: "bg-emerald-400/10 text-emerald-300" },
+  flagged: { label: "Flagged, not counted", cls: "bg-red-400/10 text-red-300" },
+};
+
+const actionCls =
+  "inline-flex flex-1 items-center justify-center gap-1.5 min-h-11 px-4 rounded-full text-sm font-semibold active:scale-[0.97] transition-[background-color,transform] duration-150 touch-manipulation disabled:opacity-50";
+
 type EditableFields = { value: number | null; small_bags: number | null; large_bags: number | null; pounds: number | null };
 
 export default function ReviewClient({
@@ -54,6 +83,11 @@ export default function ReviewClient({
   const [editFields, setEditFields] = useState<EditableFields>({ value: null, small_bags: null, large_bags: null, pounds: null });
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [mapSubmission, setMapSubmission] = useState<TeamEventSubmission | null>(null);
+  const [mapStyle, setMapStyle] = useState("outdoor");
+  const [filter, setFilter] = useState<StatusFilter>("pending");
+  const [flaggingId, setFlaggingId] = useState<string | null>(null);
+  const [flagNote, setFlagNote] = useState("");
+  const [lightbox, setLightbox] = useState<{ images: string[]; index: number } | null>(null);
 
   useEffect(() => {
     if (!userId) return;
@@ -112,6 +146,26 @@ export default function ReviewClient({
     }
   };
 
+  const setStatus = async (s: TeamEventSubmission, reviewStatus: TeamEventReviewStatus, note?: string) => {
+    if (!userId) return;
+    setSavingId(s.id);
+    setSubmissionsError(null);
+    try {
+      await patchTeamEventSubmission({ teamEventId, contributionId: s.id, requestingUserId: userId, reviewStatus, reviewNote: note });
+      const flag_note = reviewStatus === "flagged" ? note?.trim() || null : null;
+      setSubmissions((prev) => prev?.map((x) => (x.id === s.id ? { ...x, review_status: reviewStatus, flag_note } : x)) ?? null);
+      setFlaggingId(null);
+    } catch (err) {
+      setSubmissionsError(extractErrorMessage(err, "Failed to update submission"));
+    } finally {
+      setSavingId(null);
+    }
+  };
+
+  const countFor = (value: StatusFilter) =>
+    submissions?.filter((s) => value === "all" || s.review_status === value).length ?? 0;
+  const visible = submissions?.filter((s) => filter === "all" || s.review_status === filter) ?? [];
+
   if (allowed === null) return <p className="text-sm text-zinc-500">Loading...</p>;
 
   if (!allowed) {
@@ -121,12 +175,30 @@ export default function ReviewClient({
   return (
     <div className="space-y-3">
       {submissionsError && <p className="text-sm text-red-400">{submissionsError}</p>}
+      {submissions && submissions.length > 0 && (
+        <div className="flex gap-1.5 overflow-x-auto -mx-1 px-1">
+          {FILTERS.map((f) => (
+            <button
+              key={f.value}
+              type="button"
+              onClick={() => setFilter(f.value)}
+              className={`touch-manipulation active:scale-[0.97] shrink-0 min-h-9 px-3 text-xs font-semibold rounded-full border transition-colors ${
+                filter === f.value ? "border-emerald-400/60 text-emerald-400 bg-emerald-400/10" : "border-zinc-800 text-zinc-500"
+              }`}
+            >
+              {f.label} <span className="tabular-nums">{countFor(f.value)}</span>
+            </button>
+          ))}
+        </div>
+      )}
       {!submissions ? (
         <p className="text-sm text-zinc-500">Loading...</p>
       ) : submissions.length === 0 ? (
         <p className="text-sm text-zinc-500">No submissions yet.</p>
+      ) : visible.length === 0 ? (
+        <p className="text-sm text-zinc-500">{filter === "pending" ? "All caught up, nothing left to review." : "Nothing here."}</p>
       ) : (
-        submissions.map((s) => {
+        visible.map((s) => {
           const isEditing = editingId === s.id;
           const isSaving = savingId === s.id;
           const submitterLabel = s.display_name || s.username || "Unknown submitter";
@@ -135,8 +207,15 @@ export default function ReviewClient({
           return (
             <div key={s.id} className="rounded-[20px] bg-zinc-900 p-4 space-y-3">
               <div className="flex flex-wrap items-start justify-between gap-2">
-                <div>
-                  <p className="text-sm font-medium text-zinc-100">{submitterLabel}</p>
+                <div className="flex min-w-0 flex-1 items-start gap-3">
+                  <Avatar avatarUrl={s.avatar_url} name={submitterLabel} username={s.username} size="md" />
+                  <div className="min-w-0">
+                  <p className="flex flex-wrap items-center gap-2 text-sm font-medium text-zinc-100">
+                    {submitterLabel}
+                    <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${STATUS_BADGE[s.review_status].cls}`}>
+                      {STATUS_BADGE[s.review_status].label}
+                    </span>
+                  </p>
                   <p className="text-xs text-zinc-500">
                     {s.team_id ? teamNameById.get(s.team_id) ?? s.team_name ?? "No team" : "No team"}
                     {" · "}
@@ -146,6 +225,7 @@ export default function ReviewClient({
                     {" · "}
                     {new Date(s.created_at).toLocaleString()}
                   </p>
+                  </div>
                 </div>
                 {!isEditing && (
                   <div className="flex gap-2 shrink-0">
@@ -169,9 +249,17 @@ export default function ReviewClient({
 
               {images.length > 0 && (
                 <div className="flex flex-wrap gap-2">
-                  {images.map((url) => (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img key={url} src={url} alt="Submission" className="w-28 h-28 object-cover rounded-lg border border-zinc-800" />
+                  {images.map((url, index) => (
+                    <button
+                      key={url}
+                      type="button"
+                      onClick={() => setLightbox({ images, index })}
+                      aria-label="Enlarge photo"
+                      className="overflow-hidden rounded-lg border border-zinc-800 cursor-zoom-in active:scale-[0.97] transition-transform duration-150 touch-manipulation"
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={url} alt="Submission" className="w-28 h-28 object-cover" />
+                    </button>
                   ))}
                 </div>
               )}
@@ -253,6 +341,76 @@ export default function ReviewClient({
                 </button>
               )}
 
+              {s.flag_note && (
+                <p className="rounded-xl bg-red-400/10 px-3 py-2 text-sm text-red-200">
+                  <span className="font-semibold">Flag reason:</span> {s.flag_note}
+                </p>
+              )}
+
+              {!isEditing && flaggingId === s.id ? (
+                <div className="space-y-2 border-t border-zinc-800 pt-3">
+                  <label className="block space-y-1 text-xs text-zinc-500">
+                    Why are you flagging this? (optional, only organizers see it)
+                    <textarea
+                      rows={2}
+                      maxLength={500}
+                      autoFocus
+                      value={flagNote}
+                      onChange={(e) => setFlagNote(e.target.value)}
+                      className={`${inputCls} w-full text-base sm:text-sm`}
+                    />
+                  </label>
+                  <div className="flex gap-2">
+                    <button
+                      onClick={() => setStatus(s, "flagged", flagNote)}
+                      disabled={isSaving}
+                      className={`${actionCls} bg-red-700 text-white hover:bg-red-600`}
+                    >
+                      Flag submission
+                    </button>
+                    <button
+                      onClick={() => setFlaggingId(null)}
+                      disabled={isSaving}
+                      className={`${actionCls} bg-zinc-800 text-zinc-200 hover:bg-zinc-700`}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              ) : !isEditing && (
+                <div className="flex gap-2 border-t border-zinc-800 pt-3">
+                  {s.review_status === "pending" ? (
+                    <>
+                      <button
+                        onClick={() => setStatus(s, "approved")}
+                        disabled={isSaving}
+                        className={`${actionCls} bg-emerald-700 text-white hover:bg-emerald-600`}
+                      >
+                        Mark reviewed
+                      </button>
+                      <button
+                        onClick={() => {
+                          setFlaggingId(s.id);
+                          setFlagNote("");
+                        }}
+                        disabled={isSaving}
+                        className={`${actionCls} bg-zinc-800 text-zinc-200 hover:bg-zinc-700`}
+                      >
+                        Flag
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      onClick={() => setStatus(s, "pending")}
+                      disabled={isSaving}
+                      className={`${actionCls} bg-zinc-800 text-zinc-200 hover:bg-zinc-700`}
+                    >
+                      Move back to review
+                    </button>
+                  )}
+                </div>
+              )}
+
               {confirmDeleteId === s.id && (
                 <div className="flex items-center gap-3 bg-red-950/30 border border-red-900/50 rounded-lg px-3 py-2">
                   <p className="text-xs text-red-300">Delete this submission permanently? This can&apos;t be undone.</p>
@@ -296,24 +454,70 @@ export default function ReviewClient({
                   Close
                 </button>
               </div>
-              {mapSubmission.route ? (
-                <RoutePreviewMap
-                  coordinates={mapSubmission.route.coordinates}
-                  photos={mapSubmission.route_photos}
-                  heightClassName="h-[280px]"
-                  interactive
-                />
-              ) : (
-                <>
-                  <MiniMapPreview lat={mapSubmission.lat!} lng={mapSubmission.lng!} heightClassName="h-[280px]" interactive />
-                  <p className="text-xs text-zinc-500">
-                    {mapSubmission.lat!.toFixed(5)}, {mapSubmission.lng!.toFixed(5)}
-                  </p>
-                </>
-              )}
+              <TeamAreasProvider
+                key={mapSubmission.id}
+                teamEventId={teamEventId}
+                teams={teams}
+                teamId={mapSubmission.team_id}
+                route={mapSubmission.route?.coordinates}
+                location={
+                  mapSubmission.lat != null && mapSubmission.lng != null
+                    ? { lat: mapSubmission.lat, lng: mapSubmission.lng }
+                    : undefined
+                }
+              >
+                {mapSubmission.route ? (
+                  <RoutePreviewMap
+                    coordinates={mapSubmission.route.coordinates}
+                    photos={mapSubmission.route_photos}
+                    heightClassName="h-[280px]"
+                    interactive
+                  />
+                ) : (
+                  <>
+                    <div className="relative">
+                      <MiniMapPreview
+                        lat={mapSubmission.lat!}
+                        lng={mapSubmission.lng!}
+                        styleId={mapStyle}
+                        heightClassName="h-[280px]"
+                        interactive
+                      />
+                      <div className="absolute top-2 left-2 flex flex-col gap-0.5 p-0.5 bg-zinc-900/90 border border-zinc-700/60 rounded-md backdrop-blur-sm shadow-lg">
+                        {MAP_STYLES.map((style) => (
+                          <button
+                            key={style.id}
+                            type="button"
+                            title={style.label}
+                            aria-label={style.label}
+                            onClick={() => setMapStyle(style.id)}
+                            className={`w-6 h-6 flex items-center justify-center text-xs leading-none rounded transition-[background-color,opacity,transform] duration-150 active:scale-[0.9] touch-manipulation ${
+                              mapStyle === style.id ? "bg-zinc-600" : "opacity-60 hover:opacity-100 hover:bg-zinc-800"
+                            }`}
+                          >
+                            {style.icon}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <p className="text-xs text-zinc-500">
+                      {mapSubmission.lat!.toFixed(5)}, {mapSubmission.lng!.toFixed(5)}
+                    </p>
+                  </>
+                )}
+              </TeamAreasProvider>
             </div>
           </div>
         </BodyPortal>
+      )}
+
+      {lightbox && (
+        <Lightbox
+          images={lightbox.images}
+          index={lightbox.index}
+          onClose={() => setLightbox(null)}
+          onNavigate={(index) => setLightbox({ images: lightbox.images, index })}
+        />
       )}
     </div>
   );

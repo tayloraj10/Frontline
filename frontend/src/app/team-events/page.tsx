@@ -1,115 +1,93 @@
 import Link from "next/link";
+import { ChevronRight, Flag } from "lucide-react";
 import { listTeamEvents, type TeamEventListItem } from "@/lib/teamEvents";
-
-function formatDateRange(startsAt: string, endsAt: string | null): string {
-  const start = new Date(startsAt);
-  const startStr = start.toLocaleDateString(undefined, { month: "short", day: "numeric" });
-  if (!endsAt) return `Starts ${startStr}`;
-  const end = new Date(endsAt);
-  const endStr = end.toLocaleDateString(undefined, { month: "short", day: "numeric" });
-  return `${startStr} – ${endStr}`;
-}
-
-const STATUS_BADGE: Record<TeamEventListItem["status"], string> = {
-  active: "bg-emerald-900/60 text-emerald-400 border-emerald-800",
-  draft: "bg-zinc-800 text-zinc-400 border-zinc-700",
-  completed: "bg-zinc-800 text-zinc-400 border-zinc-700",
-  cancelled: "bg-red-900/60 text-red-400 border-red-800",
-};
-
-const STATUS_LABEL: Record<TeamEventListItem["status"], string> = {
-  active: "Live now",
-  draft: "Draft",
-  completed: "Completed",
-  cancelled: "Cancelled",
-};
+import { EmptyState, PageHeader, PageShell, Section } from "@/components/ui/PageShell";
+import EventDates from "@/components/team-events/EventDates";
+import EventStatusBadge from "@/components/team-events/EventStatusBadge";
 
 export default async function TeamEventsPage() {
   const events = await listTeamEvents().catch(() => [] as TeamEventListItem[]);
-  const visible = events.filter((e) => e.status === "active" || e.status === "completed");
-  const active = visible.filter((e) => e.status === "active");
-  const completed = visible.filter((e) => e.status === "completed");
+  const active = events.filter((e) => e.status === "active");
+  const completed = events.filter((e) => e.status === "completed");
 
   return (
-    <main className="max-w-3xl mx-auto px-4 sm:px-6 py-10 w-full">
-      <div className="mb-10">
-        <h1 className="font-display font-extrabold text-4xl tracking-tight text-zinc-100">
-          Team Events
-        </h1>
-        <p className="text-zinc-400 mt-2 text-sm max-w-md leading-relaxed">
-          Join a team, log cleanups while the event is live, and climb the scoreboard together.
-        </p>
-      </div>
+    <PageShell width="default">
+      <PageHeader
+        eyebrow="Compete"
+        title="Team events"
+        subtitle="Join a team, log cleanups while the event is live, and climb the scoreboard together."
+      />
 
-      {visible.length === 0 ? (
-        <div className="text-center py-28 text-zinc-600">
-          <p className="text-5xl mb-4">🏁</p>
-          <p className="font-semibold text-zinc-500">No team events right now.</p>
-          <p className="text-sm mt-1">Check back soon. New competitions are announced here.</p>
-        </div>
-      ) : (
-        <div className="space-y-8">
-          {active.length > 0 && (
-            <section>
-              <h2 className="text-xs font-bold text-emerald-400 uppercase tracking-wider mb-3">Live now</h2>
-              <div className="space-y-3">
-                {active.map((event) => (
-                  <TeamEventCard key={event.id} event={event} />
-                ))}
-              </div>
-            </section>
-          )}
-
-          {completed.length > 0 && (
-            <section>
-              <h2 className="text-xs font-bold text-zinc-500 uppercase tracking-wider mb-3">Past events</h2>
-              <div className="space-y-3">
-                {completed.map((event) => (
-                  <TeamEventCard key={event.id} event={event} />
-                ))}
-              </div>
-            </section>
-          )}
-        </div>
+      {active.length === 0 && completed.length === 0 && (
+        <EmptyState title="No team events right now" body="Check back soon. New competitions are announced here." />
       )}
-    </main>
+
+      {active.length > 0 && (
+        <Section title="Happening now">
+          <div className="grid gap-4 sm:grid-cols-2">
+            {active.map((event) => (
+              <FeaturedEventCard key={event.id} event={event} />
+            ))}
+          </div>
+        </Section>
+      )}
+
+      {completed.length > 0 && (
+        <Section title="Past events">
+          <div className="grid gap-3 sm:grid-cols-2">
+            {completed.map((event) => (
+              <PastEventRow key={event.id} event={event} />
+            ))}
+          </div>
+        </Section>
+      )}
+    </PageShell>
   );
 }
 
-function TeamEventCard({ event }: { event: TeamEventListItem }) {
+const cardCls =
+  "rounded-[20px] bg-zinc-900 ring-1 ring-inset ring-zinc-800/40 shadow-elevation-1 transition-[background-color,transform] duration-150 hover:bg-zinc-800/70 active:scale-[0.98] touch-manipulation";
+
+function FeaturedEventCard({ event }: { event: TeamEventListItem }) {
   return (
-    <Link
-      href={`/team-events/${event.id}`}
-      className="flex items-center gap-4 rounded-2xl border border-zinc-800/40 bg-zinc-900/60 p-4 shadow-elevation-1 transition-[background-color,border-color,transform] duration-150 hover:border-zinc-600 active:scale-[0.99] touch-manipulation"
-    >
+    <Link href={`/team-events/${event.id}`} className={`${cardCls} block overflow-hidden`}>
       {event.image_url ? (
         // eslint-disable-next-line @next/next/no-img-element
-        <img
-          src={event.image_url}
-          alt=""
-          className="w-12 h-12 shrink-0 rounded-full object-cover border border-zinc-700"
-        />
+        <img src={event.image_url} alt="" className="h-40 w-full object-cover" />
       ) : (
-        <div
-          className={`w-12 h-12 shrink-0 rounded-full flex items-center justify-center text-xl border ${
-            event.status === "active"
-              ? "bg-emerald-900/40 border-emerald-700/50"
-              : "bg-zinc-800 border-zinc-700"
-          }`}
-        >
-          🏁
+        <div className="flex h-40 w-full items-center justify-center bg-emerald-400/10">
+          <Flag className="h-10 w-10 text-emerald-400" />
         </div>
       )}
-      <div className="flex-1 min-w-0">
-        <div className="flex items-center gap-2">
-          <p className="font-semibold text-zinc-100 break-words">{event.title}</p>
-          <span className={`shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full border uppercase tracking-wide ${STATUS_BADGE[event.status]}`}>
-            {STATUS_LABEL[event.status]}
-          </span>
-        </div>
-        <p className="text-zinc-500 text-xs mt-0.5">{formatDateRange(event.starts_at, event.ends_at)}</p>
+      <div className="p-4">
+        <EventStatusBadge status={event.status} startsAt={event.starts_at} endsAt={event.ends_at} />
+        <p className="mt-2 font-display text-lg font-extrabold tracking-tight text-zinc-50 break-words">{event.title}</p>
+        <p className="mt-0.5 text-sm text-zinc-400">
+          <EventDates startsAt={event.starts_at} endsAt={event.ends_at} />
+        </p>
       </div>
-      <span className="shrink-0 text-zinc-600 text-sm">→</span>
+    </Link>
+  );
+}
+
+function PastEventRow({ event }: { event: TeamEventListItem }) {
+  return (
+    <Link href={`/team-events/${event.id}`} className={`${cardCls} flex items-center gap-3 p-4`}>
+      {event.image_url ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={event.image_url} alt="" className="h-12 w-12 shrink-0 rounded-2xl object-cover" />
+      ) : (
+        <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-zinc-800">
+          <Flag className="h-5 w-5 text-zinc-500" />
+        </div>
+      )}
+      <div className="min-w-0 flex-1">
+        <p className="font-semibold text-zinc-100 break-words">{event.title}</p>
+        <p className="mt-0.5 text-xs text-zinc-500">
+          <EventDates startsAt={event.starts_at} endsAt={event.ends_at} />
+        </p>
+      </div>
+      <ChevronRight className="h-4 w-4 shrink-0 text-zinc-600" />
     </Link>
   );
 }

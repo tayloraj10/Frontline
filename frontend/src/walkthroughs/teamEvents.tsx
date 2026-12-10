@@ -54,8 +54,8 @@ export const teamEvents: WalkthroughDef = {
       label: "Scoring",
       body: "Some teams are given areas to clean. If yours has one, the team card shows it.",
       how: [
-        "Look for the Assigned area line on your team card",
-        "Tap it to see the area on the map",
+        "Look for the map pin on a team card",
+        "Tap it to see that area on the map",
       ],
       visual: (
         <Stage>
@@ -69,13 +69,13 @@ export const teamEvents: WalkthroughDef = {
       label: "Results",
       body: "Stats shows the team scoreboard and event totals, and you can share or export the results.",
       how: [
-        "Tap Stats on the event page",
+        "Tap Stats and leaderboard on the event page",
         "Check the Team scoreboard",
         "Use Share and export when it is over",
       ],
       visual: (
         <Stage>
-          <ActionButton tone="zinc">📊 Stats</ActionButton>
+          <ActionButton tone="zinc">Stats and leaderboard</ActionButton>
         </Stage>
       ),
     },
@@ -102,12 +102,12 @@ export const teamEvents: WalkthroughDef = {
       role: "reviewer",
       body: "If you are a reviewer for this event, you can look over the event's submissions.",
       how: [
-        "Tap Review on the event page. You only see it if you are a reviewer",
+        "Tap Review submissions on the event page. You only see it if you are a reviewer",
         "Go through the submissions listed for the event",
       ],
       visual: (
         <Stage>
-          <ActionButton tone="zinc">📋 Review</ActionButton>
+          <ActionButton tone="zinc">Review submissions</ActionButton>
         </Stage>
       ),
     },

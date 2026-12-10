@@ -13,6 +13,10 @@ import {
   Tooltip,
 } from "recharts";
 import { formatPoints } from "@/lib/formatPoints";
+import { computeRanks } from "@/lib/ranking";
+import Avatar from "@/components/ui/Avatar";
+import RankBadge from "@/components/ui/RankBadge";
+import PlusFlair from "@/components/billing/PlusFlair";
 import { getTeamEventAdminSummary, type StatsInterval, type TeamEventAdminSummary } from "@/lib/teamEvents";
 
 const CHART_COLORS = { emerald: "#10b981", sky: "#0ea5e9", amber: "#f59e0b" };
@@ -38,20 +42,48 @@ function KpiTile({ label, value, sublabel }: { label: string; value: string; sub
   );
 }
 
-function TopContributorsTable({ rows }: { rows: TeamEventAdminSummary["top_contributors"] }) {
+const PODIUM_RING: Record<number, string> = {
+  1: "ring-amber-300 bg-amber-300/10",
+  2: "ring-zinc-300 bg-zinc-300/10",
+  3: "ring-orange-400 bg-orange-400/10",
+};
+
+function TopContributors({ rows }: { rows: TeamEventAdminSummary["top_contributors"] }) {
   if (rows.length === 0) return <p className="text-sm text-zinc-600">No submissions yet.</p>;
+  const top = rows.slice(0, 3);
+  const ranks = computeRanks(top, (c) => c.total_value);
+  const ranked = top.map((c, i) => ({ ...c, rank: ranks[i], name: c.display_name || c.username || "Someone" }));
+  // Second, first, third, so the leader stands in the middle.
+  const podium = [ranked[1], ranked[0], ranked[2]].filter(Boolean);
+
   return (
-    <table className="w-full text-sm">
-      <tbody>
-        {rows.map((c, i) => (
-          <tr key={c.user_id} className="border-b border-zinc-900 last:border-0">
-            <td className="py-1.5 text-zinc-600 w-6 tabular-nums">{i + 1}</td>
-            <td className="py-1.5 text-zinc-200 truncate">{c.display_name || c.username || "Someone"}</td>
-            <td className="py-1.5 text-right tabular-nums font-semibold text-zinc-100">{formatPoints(c.total_value)} pts</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <div className="flex items-end justify-center gap-2">
+      {podium.map((c) => {
+        const first = c === ranked[0];
+        return (
+          <div
+            key={c.user_id}
+            className={`flex min-w-0 flex-1 max-w-40 flex-col items-center gap-1.5 rounded-[20px] bg-zinc-900 px-2 text-center ${first ? "py-5" : "py-3"}`}
+          >
+            <Avatar
+              avatarUrl={c.avatar_url}
+              name={c.name}
+              username={c.username}
+              size="lg"
+              className={`rounded-full ring-2 ${PODIUM_RING[c.rank] ?? "ring-zinc-700"}`}
+            />
+            <RankBadge rank={c.rank} />
+            <p className="w-full truncate text-sm font-semibold text-zinc-100">
+              {c.name}
+              <PlusFlair isPlus={c.is_plus} />
+            </p>
+            <p className="font-display text-lg font-extrabold leading-none tabular-nums text-zinc-50">
+              {formatPoints(c.total_value)} <span className="text-[11px] font-semibold text-zinc-500">pts</span>
+            </p>
+          </div>
+        );
+      })}
+    </div>
   );
 }
 
@@ -99,8 +131,8 @@ export default function EventStatsSection({ teamEventId }: Props) {
           <button
             key={opt.value}
             type="button"
-            className={`touch-manipulation active:scale-[0.97] shrink-0 px-2.5 py-1 text-xs font-semibold rounded-full border transition-colors ${
-              interval === opt.value ? "border-sky-500 text-sky-400 bg-sky-500/10" : "border-zinc-800 text-zinc-500"
+            className={`touch-manipulation active:scale-[0.97] shrink-0 min-h-9 px-3 text-xs font-semibold rounded-full border transition-colors ${
+              interval === opt.value ? "border-emerald-400/60 text-emerald-400 bg-emerald-400/10" : "border-zinc-800 text-zinc-500"
             }`}
             onClick={() => setInterval(opt.value)}
           >
@@ -164,7 +196,7 @@ export default function EventStatsSection({ teamEventId }: Props) {
 
           <div>
             <h3 className="text-xs font-bold text-zinc-500 uppercase tracking-wider mb-2">Top contributors</h3>
-            <TopContributorsTable rows={data.top_contributors} />
+            <TopContributors rows={data.top_contributors} />
           </div>
         </div>
       )}

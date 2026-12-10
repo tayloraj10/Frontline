@@ -1,7 +1,8 @@
 import { notFound } from "next/navigation";
-import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { getTeamEvent } from "@/lib/teamEvents";
+import { PageHeader, PageShell } from "@/components/ui/PageShell";
+import BackButton from "@/components/ui/BackButton";
 import ReviewClient from "./ReviewClient";
 
 interface Props {
@@ -20,14 +21,12 @@ export default async function TeamEventReviewPage({ params }: Props) {
   if (!event) notFound();
 
   return (
-    <main className="max-w-2xl mx-auto px-4 sm:px-6 py-10 w-full">
-      <div className="mb-6">
-        <Link href={`/team-events/${id}`} className="text-xs font-medium text-sky-400 hover:text-sky-300">
-          ← Back to event
-        </Link>
-        <h1 className="font-display font-extrabold mt-2 text-2xl  text-zinc-100 leading-tight">{event.title} submissions</h1>
+    <PageShell width="narrow">
+      <div className="mb-2">
+        <BackButton href={`/team-events/${id}`} label="Back to event" />
       </div>
+      <PageHeader eyebrow="Review submissions" title={event.title} />
       <ReviewClient teamEventId={id} userId={user?.id ?? null} teams={event.teams} />
-    </main>
+    </PageShell>
   );
 }
