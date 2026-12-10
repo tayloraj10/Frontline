@@ -59,8 +59,16 @@ export default function BetaAgreementOverlay({
   const router = useRouter();
   const mounted = useSyncExternalStore(noSubscribe, () => true, () => false);
 
+  // Close as soon as the save succeeds. Waiting on the refresh alone can leave the block stuck on screen.
+  const [done, setDone] = useState(false);
+  const finish = () => {
+    setDone(true);
+    router.refresh();
+  };
+
   // Keep the page behind from scrolling (and showing its scrollbar) while the block is up.
   useEffect(() => {
+    if (done) return;
     const page = document.getElementById("app-scroll-container");
     if (!page) return;
     const previous = page.style.overflow;
@@ -68,9 +76,9 @@ export default function BetaAgreementOverlay({
     return () => {
       page.style.overflow = previous;
     };
-  }, []);
+  }, [done]);
 
-  if (!mounted) return null;
+  if (!mounted || done) return null;
 
   return createPortal(
     <div
@@ -94,11 +102,11 @@ export default function BetaAgreementOverlay({
                   const { error } = await acceptBetaAgreement(body);
                   if (error) throw new Error(error);
                 }}
-                onAccepted={() => router.refresh()}
+                onAccepted={finish}
               />
             </>
           ) : (
-            <AgeConfirm onConfirmed={() => router.refresh()} />
+            <AgeConfirm onConfirmed={finish} />
           )}
         </div>
       </div>
