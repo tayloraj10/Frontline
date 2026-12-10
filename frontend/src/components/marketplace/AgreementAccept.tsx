@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
+import { Capacitor } from "@capacitor/core";
 import Button from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Field, TextInput } from "@/components/ui/fields";
@@ -57,7 +58,8 @@ export default function AgreementAccept({
     setBusy(true);
     setError(null);
     try {
-      const signature = { legal_name: name, is_adult: adult, app_version: "web" };
+      // "ios", "android" or "web": where the signature was made.
+      const signature = { legal_name: name, is_adult: adult, app_version: Capacitor.getPlatform() };
       if (submitOverride) await submitOverride(signature);
       else await mk("/agreements/accept", { method: "POST", body: { kind, ...signature } });
       onAccepted();

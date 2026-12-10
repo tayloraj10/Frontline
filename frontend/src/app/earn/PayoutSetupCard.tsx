@@ -6,7 +6,7 @@ import Button from "@/components/ui/Button";
 import { ChevronDown, Wallet } from "lucide-react";
 import { inNativeApp } from "@/lib/nativeApp";
 
-type Status = { payouts_enabled: boolean; has_account: boolean };
+type Status = { payouts_enabled: boolean; has_account: boolean; bank_name?: string; last4?: string };
 
 /**
  * Earn payouts go to the worker's bank through Stripe Connect. Shown until payouts are ready, so
@@ -87,7 +87,11 @@ export default function PayoutSetupCard({
           <Wallet className="h-5 w-5 shrink-0 text-emerald-300" aria-hidden="true" />
           <span className="min-w-0 flex-1">
             <span className="block font-bold text-zinc-100">{groupId ? "Group payouts on" : "Payouts are on"}</span>
-            <span className="block truncate text-xs text-zinc-400">Paid to your bank through Stripe</span>
+            <span className="block truncate text-xs text-zinc-400">
+              {status.last4
+                ? `Paid to ${status.bank_name ?? "your bank"} ending ${status.last4}`
+                : "Paid to your bank through Stripe"}
+            </span>
           </span>
           <ChevronDown className={`h-4 w-4 shrink-0 text-zinc-400 transition-transform ${open ? "rotate-180" : ""}`} aria-hidden="true" />
         </button>

@@ -50,6 +50,16 @@ def _account_ready(account) -> bool:
     return bool(account.get("payouts_enabled") and account.get("details_submitted"))
 
 
+def _payout_destination(account) -> dict:
+    """Name and last 4 of where Stripe pays this account out, for the app to show. Empty if unknown."""
+    attached = (account.get("external_accounts") or {}).get("data") or []
+    chosen = next((a for a in attached if a.get("default_for_currency")), attached[0] if attached else None)
+    if not chosen or not chosen.get("last4"):
+        return {}
+    # Bank accounts have a bank_name, debit cards a brand.
+    return {"bank_name": chosen.get("bank_name") or chosen.get("brand"), "last4": chosen.get("last4")}
+
+
 async def _require_cleaner_profile(db: AsyncSession, user_id: UUID) -> None:
     exists = (await db.execute(text("SELECT 1 FROM cleaner_profiles WHERE user_id = :u"), {"u": user_id})).first()
     if exists is None:
@@ -145,13 +155,14 @@ async def refresh_payout_status(db: AsyncSession, user_id: UUID) -> dict:
     account_id, was_ready = await account_for(db, user_id)
     if not account_id:
         return {"payouts_enabled": False, "has_account": False}
-    ready = _account_ready(_client().accounts.retrieve(account_id).to_dict())
+    account = _client().accounts.retrieve(account_id).to_dict()
+    ready = _account_ready(account)
     if ready != was_ready:
         await db.execute(
             text(f"UPDATE payout_accounts SET {_ready()} = :r WHERE {_acct()} = :a"), {"r": ready, "a": account_id}
         )
         await db.commit()
-    return {"payouts_enabled": ready, "has_account": True}
+    return {"payouts_enabled": ready, "has_account": True, **_payout_destination(account)}
 
 
 async def create_dashboard_link(db: AsyncSession, user_id: UUID) -> dict:
@@ -234,7 +245,8 @@ async def refresh_group_status(db: AsyncSession, group_id: UUID) -> dict:
     account_id, was_ready = await group_account_for(db, group_id)
     if not account_id:
         return {"payouts_enabled": False, "has_account": False}
-    ready = _account_ready(_client().accounts.retrieve(account_id).to_dict())
+    account = _client().accounts.retrieve(account_id).to_dict()
+    ready = _account_ready(account)
     if ready != was_ready:
         await db.execute(
             text(f"UPDATE group_payout_accounts SET {_ready()} = :r WHERE group_id = :g"), {"r": ready, "g": group_id}
@@ -244,7 +256,7 @@ async def refresh_group_status(db: AsyncSession, group_id: UUID) -> dict:
         from app.services import earn_payouts
 
         await earn_payouts.pay_waiting_group_allocations(db, group_id)
-    return {"payouts_enabled": ready, "has_account": True}
+    return {"payouts_enabled": ready, "has_account": True, **_payout_destination(account)}
 
 
 async def create_group_dashboard_link(db: AsyncSession, group_id: UUID) -> dict:
