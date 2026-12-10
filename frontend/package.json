@@ -12,7 +12,7 @@
     "lint": "eslint"
   },
   "dependencies": {
-    "@capacitor-community/fcm": "^8.1.0",
+    "@capacitor-community/fcm": "^8.2.2",
     "@capacitor/android": "^8.5.0",
     "@capacitor/app": "^8.1.1",
     "@capacitor/browser": "^8.0.4",
@@ -28,22 +28,22 @@
     "@capacitor/status-bar": "^8.0.3",
     "@capgo/capacitor-social-login": "^8.3.40",
     "@sentry/nextjs": "^10.56.0",
-    "@supabase/ssr": "^0.10.3",
+    "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.107.0",
-    "@vercel/speed-insights": "^2.1.0",
+    "@vercel/speed-insights": "^2.1.1",
     "capacitor-background-geolocation-frontline": "file:packages/capacitor-background-geolocation-frontline",
     "clsx": "^2.1.1",
     "framer-motion": "^12.40.0",
-    "gsap": "^3.15.0",
-    "h3-js": "^4.4.0",
+    "gsap": "^3.15.1",
+    "h3-js": "^4.5.0",
     "html-to-image": "^1.11.13",
-    "lucide-react": "^1.30.0",
+    "lucide-react": "^1.88.0",
     "maplibre-gl": "^5.24.0",
-    "next": "16.2.7",
+    "next": "16.5.0",
     "qrcode": "^1.5.4",
-    "react": "19.2.4",
-    "react-dom": "19.2.4",
-    "recharts": "^3.10.1"
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "recharts": "^3.11.3"
   },
   "devDependencies": {
     "@capacitor/assets": "^3.0.5",
@@ -53,7 +53,7 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
-    "eslint-config-next": "16.2.7",
+    "eslint-config-next": "16.5.0",
     "tailwindcss": "^4",
     "typescript": "^5"
   }
