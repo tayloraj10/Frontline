@@ -5,10 +5,27 @@ import { EmptyState, PageHeader, PageShell, Section } from "@/components/ui/Page
 import EventDates from "@/components/team-events/EventDates";
 import EventStatusBadge from "@/components/team-events/EventStatusBadge";
 
+/** Groups by dates, so an event past its end moves to Past without anyone marking it completed.
+ * Drafts and cancelled events are left out. */
+function groupEvents(events: TeamEventListItem[]) {
+  const now = Date.now();
+  const start = (e: TeamEventListItem) => new Date(e.starts_at).getTime();
+  const end = (e: TeamEventListItem) => (e.ends_at ? new Date(e.ends_at).getTime() : Infinity);
+  const hasEnded = (e: TeamEventListItem) => e.status === "completed" || end(e) <= now;
+
+  const open = events.filter((e) => e.status === "active" && !hasEnded(e));
+  return {
+    live: open.filter((e) => start(e) <= now).sort((a, b) => end(a) - end(b)),
+    upcoming: open.filter((e) => start(e) > now).sort((a, b) => start(a) - start(b)),
+    past: events
+      .filter((e) => (e.status === "active" || e.status === "completed") && hasEnded(e))
+      .sort((a, b) => (b.ends_at ?? b.starts_at).localeCompare(a.ends_at ?? a.starts_at)),
+  };
+}
+
 export default async function TeamEventsPage() {
   const events = await listTeamEvents().catch(() => [] as TeamEventListItem[]);
-  const active = events.filter((e) => e.status === "active");
-  const completed = events.filter((e) => e.status === "completed");
+  const { live, upcoming, past } = groupEvents(events);
 
   return (
     <PageShell width="default">
@@ -18,24 +35,30 @@ export default async function TeamEventsPage() {
         subtitle="Join a team, log cleanups while the event is live, and climb the scoreboard together."
       />
 
-      {active.length === 0 && completed.length === 0 && (
+      {live.length === 0 && upcoming.length === 0 && past.length === 0 && (
         <EmptyState title="No team events right now" body="Check back soon. New competitions are announced here." />
       )}
 
-      {active.length > 0 && (
-        <Section title="Happening now">
-          <div className="grid gap-4 sm:grid-cols-2">
-            {active.map((event) => (
-              <FeaturedEventCard key={event.id} event={event} />
-            ))}
-          </div>
-        </Section>
+      {[
+        { title: "Live now", events: live },
+        { title: "Coming up", events: upcoming },
+      ].map(
+        (group) =>
+          group.events.length > 0 && (
+            <Section key={group.title} title={group.title}>
+              <div className="grid gap-4 sm:grid-cols-2">
+                {group.events.map((event) => (
+                  <FeaturedEventCard key={event.id} event={event} />
+                ))}
+              </div>
+            </Section>
+          )
       )}
 
-      {completed.length > 0 && (
+      {past.length > 0 && (
         <Section title="Past events">
           <div className="grid gap-3 sm:grid-cols-2">
-            {completed.map((event) => (
+            {past.map((event) => (
               <PastEventRow key={event.id} event={event} />
             ))}
           </div>

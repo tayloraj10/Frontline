@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useEffect, useMemo } from "react";
+import { useState, useRef, useEffect, useMemo, useCallback } from "react";
 import { uploadToR2 } from "@/lib/uploadToR2";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -3931,11 +3931,13 @@ function SettingsTab({ settings, setSettings }: {
   );
 }
 
-function TeamEventsTab({ campaigns, teamEvents, setTeamEvents, currentUserId }: {
+function TeamEventsTab({ campaigns, teamEvents, setTeamEvents, currentUserId, onDirtyChange, guardLeave }: {
   campaigns: Campaign[];
   teamEvents: TeamEventListItem[];
   setTeamEvents: (e: TeamEventListItem[]) => void;
   currentUserId: string;
+  onDirtyChange: (dirty: boolean) => void;
+  guardLeave: (leave: () => void) => void;
 }) {
   const [showCreate, setShowCreate] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -3973,7 +3975,7 @@ function TeamEventsTab({ campaigns, teamEvents, setTeamEvents, currentUserId }: 
     return (
       <div className="space-y-4">
         <button
-          onClick={closeEvent}
+          onClick={() => guardLeave(closeEvent)}
           className="text-sm font-medium text-zinc-400 hover:text-zinc-200 transition-colors duration-150"
         >
           ← Back to team events
@@ -3982,7 +3984,12 @@ function TeamEventsTab({ campaigns, teamEvents, setTeamEvents, currentUserId }: 
           <p className="text-sm text-red-400 rounded-lg border border-red-900/60 bg-red-950/40 px-3 py-2">{loadError}</p>
         )}
         {editingEvent && (
-          <EditTeamEventView event={editingEvent} requestingUserId={currentUserId} isAdmin={true} />
+          <EditTeamEventView
+            event={editingEvent}
+            requestingUserId={currentUserId}
+            isAdmin={true}
+            onDirtyChange={onDirtyChange}
+          />
         )}
         {!editingEvent && !loadError && (
           <p className="text-sm text-zinc-500">Loading…</p>
@@ -4082,11 +4089,24 @@ export default function AdminPanel({
   const [tab, setTabState] = useState<Tab>(
     tabParam && (TAB_VALUES as readonly string[]).includes(tabParam) ? (tabParam as Tab) : "campaigns"
   );
+  // Set by a tab that holds edits behind a save bar; leaving it then asks first.
+  const unsavedRef = useRef(false);
+  const [pendingLeave, setPendingLeave] = useState<{ run: () => void } | null>(null);
+  const setUnsaved = useCallback((dirty: boolean) => {
+    unsavedRef.current = dirty;
+  }, []);
+  const guardLeave = (run: () => void) => {
+    if (unsavedRef.current) setPendingLeave({ run });
+    else run();
+  };
   const setTab = (t: Tab) => {
-    setTabState(t);
-    const params = new URLSearchParams(searchParams.toString());
-    params.set("tab", t);
-    router.replace(`?${params.toString()}`, { scroll: false });
+    if (t === tab) return;
+    guardLeave(() => {
+      setTabState(t);
+      const params = new URLSearchParams(searchParams.toString());
+      params.set("tab", t);
+      router.replace(`?${params.toString()}`, { scroll: false });
+    });
   };
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const mobileMoreRef = useRef<HTMLDivElement>(null);
@@ -4258,8 +4278,28 @@ export default function AdminPanel({
       )}
       {tab === "groups" && <GroupsTab groups={groups} setGroups={setGroups} currentUserId={currentUserId} />}
       {tab === "team_events" && (
-        <TeamEventsTab campaigns={activeCampaigns} teamEvents={teamEvents} setTeamEvents={setTeamEvents} currentUserId={currentUserId} />
+        <TeamEventsTab
+          campaigns={activeCampaigns}
+          teamEvents={teamEvents}
+          setTeamEvents={setTeamEvents}
+          currentUserId={currentUserId}
+          onDirtyChange={setUnsaved}
+          guardLeave={guardLeave}
+        />
       )}
+      <ConfirmModal
+        open={!!pendingLeave}
+        title="Discard unsaved changes?"
+        message="Leaving now drops the changes you have not saved."
+        confirmLabel="Discard"
+        cancelLabel="Keep editing"
+        onConfirm={() => {
+          unsavedRef.current = false;
+          pendingLeave?.run();
+          setPendingLeave(null);
+        }}
+        onCancel={() => setPendingLeave(null)}
+      />
       {tab === "leaderboard" && <LeaderboardTab campaigns={activeCampaigns} />}
       {tab === "moderation" && <ModerationTab />}
       {tab === "admins" && (

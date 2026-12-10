@@ -52,11 +52,12 @@ Last updated: 2026-09-13.
 - At an organizer-total event, no self-log action is offered — the organizer logs the team total.
 
 ### Team Events
-- Browse team events (`/team-events`) and join a team as yourself or on behalf of a group you admin, and switch between the two.
+- Browse team events (`/team-events`), grouped by date into live now, coming up and past, and join a team as yourself or on behalf of a group you admin, and switch between the two.
 - Count a cleanup toward your team when logging it.
 - Event stats page: ranked team scoreboard (expand a team to see its groups and individuals), event totals, top contributors, leaderboards, an area map with a dot for each logged cleanup (tap an area in the list to zoom to it) and a shareable team card.
 - Organizers and admins review submissions: enlarge photos, see the location or route on a map with the team areas and an inside or outside check, edit counts, mark as reviewed, flag with an optional reason only organizers see (stops counting toward scores, reversible) or delete. They can also export all event data (teams, participants, submissions) as CSV or Excel.
 - Public photo gallery of event submissions, filterable by team, with photo reporting for signed-in users.
+- Admins set up and edit events: one save bar for details, teams and areas (status applies right away), a team area map on both the create and edit forms (cities, boroughs, neighborhoods or zip codes), one team per picked area ("Generate teams from areas"), and team deletion. A team with participants or submissions is protected and needs a three-step override.
 
 ### Hire, Earn and Pooled Sponsorships (behind the payments gate)
 - Earn tab: toggle between sponsored sites (map and list) and neighbor jobs (map and list). Fund tab (placeholder name, formerly Hire): post a job, browse cleaners, view bookings, sponsor a site or area, crowdfund a pool, with a plain-language guide to sponsoring versus hiring. Impact is its own tab.

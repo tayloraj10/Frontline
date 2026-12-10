@@ -49,10 +49,48 @@ async def _get_event_or_404(db: AsyncSession, team_event_id: UUID):
     return row
 
 
+async def _validate_geo_unit_ids(db: AsyncSession, geo_unit_ids: list[UUID] | None) -> list[str]:
+    ids = [str(g) for g in geo_unit_ids or []]
+    if ids:
+        row = await db.execute(text("SELECT COUNT(*) FROM geo_units WHERE id = ANY(CAST(:ids AS uuid[]))"), {"ids": ids})
+        if row.scalar() != len(set(ids)):
+            raise HTTPException(status_code=404, detail="Geo unit not found")
+    return ids
+
+
+async def _ensure_team_name_free(db: AsyncSession, team_event_id: UUID, name: str, team_id: UUID | None = None):
+    row = await db.execute(
+        text("""
+            SELECT 1 FROM team_event_teams
+            WHERE team_event_id = :event_id AND name = :name
+              AND (CAST(:team_id AS uuid) IS NULL OR id != CAST(:team_id AS uuid))
+        """),
+        {"event_id": str(team_event_id), "name": name, "team_id": str(team_id) if team_id else None},
+    )
+    if row.fetchone():
+        raise HTTPException(status_code=409, detail=f'A team named "{name}" already exists in this event')
+
+
+async def _team_usage(db: AsyncSession, team_id: UUID) -> dict:
+    """What deleting a team would take with it."""
+    row = await db.execute(
+        text("""
+            SELECT
+              (SELECT COUNT(*) FROM team_event_participants WHERE team_id = :id) AS participants,
+              (SELECT COUNT(*) FROM team_event_group_participants WHERE team_id = :id) AS groups,
+              (SELECT COUNT(*) FROM contributions WHERE team_event_team_id = :id) AS submissions
+        """),
+        {"id": str(team_id)},
+    )
+    usage = row.fetchone()
+    return {"participants": usage.participants, "groups": usage.groups, "submissions": usage.submissions}
+
+
 class TeamInput(BaseModel):
     name: str
     color: str | None = None
     logo_url: str | None = None
+    geo_unit_ids: list[UUID] | None = None
 
 
 class CreateTeamEventRequest(BaseModel):
@@ -87,6 +125,8 @@ class CreateTeamEventRequest(BaseModel):
     def _at_least_two_teams(cls, v: list[TeamInput]) -> list[TeamInput]:
         if len(v) < 2:
             raise ValueError("An event needs at least two teams")
+        if len({t.name for t in v}) != len(v):
+            raise ValueError("Team names must be unique")
         return v
 
 
@@ -214,13 +254,20 @@ async def create_team_event(payload: CreateTeamEventRequest, db: AsyncSession = 
 
     team_ids = []
     for team in payload.teams:
+        geo_unit_ids = await _validate_geo_unit_ids(db, team.geo_unit_ids)
         team_result = await db.execute(
             text("""
-                INSERT INTO team_event_teams (team_event_id, name, color, logo_url)
-                VALUES (:team_event_id, :name, :color, :logo_url)
+                INSERT INTO team_event_teams (team_event_id, name, color, logo_url, geo_unit_ids)
+                VALUES (:team_event_id, :name, :color, :logo_url, CAST(:geo_unit_ids AS uuid[]))
                 RETURNING id
             """),
-            {"team_event_id": str(event_id), "name": team.name, "color": team.color, "logo_url": team.logo_url},
+            {
+                "team_event_id": str(event_id),
+                "name": team.name,
+                "color": team.color,
+                "logo_url": team.logo_url,
+                "geo_unit_ids": geo_unit_ids,
+            },
         )
         team_ids.append(str(team_result.fetchone()[0]))
 
@@ -257,10 +304,12 @@ async def get_team_event(team_event_id: UUID, db: AsyncSession = Depends(get_db)
     teams_result = await db.execute(
         text("""
             SELECT t.id, t.name, t.color, t.logo_url, t.geo_unit_ids,
-                   COALESCE(gd.display_names, '{}') AS geo_display_names
+                   COALESCE(gd.display_names, '{}') AS geo_display_names,
+                   COALESCE(gd.unit_types, '{}') AS geo_unit_types
             FROM team_event_teams t
             LEFT JOIN LATERAL (
-                SELECT ARRAY_AGG(gu.display_name ORDER BY ord.ordinality) AS display_names
+                SELECT ARRAY_AGG(gu.display_name ORDER BY ord.ordinality) AS display_names,
+                       ARRAY_AGG(gu.unit_type::text ORDER BY ord.ordinality) AS unit_types
                 FROM UNNEST(t.geo_unit_ids) WITH ORDINALITY AS ord(geo_unit_id, ordinality)
                 JOIN geo_units gu ON gu.id = ord.geo_unit_id
             ) gd ON true
@@ -277,6 +326,7 @@ async def get_team_event(team_event_id: UUID, db: AsyncSession = Depends(get_db)
             "logo_url": t.logo_url,
             "geo_unit_ids": [str(g) for g in t.geo_unit_ids],
             "geo_display_names": list(t.geo_display_names),
+            "geo_unit_types": list(t.geo_unit_types),
         }
         for t in teams_result.fetchall()
     ]
@@ -1185,13 +1235,8 @@ async def add_team(team_event_id: UUID, payload: AddTeamRequest, db: AsyncSessio
     if not await _can_manage_team_event(db, team_event_id, payload.requesting_user_id):
         raise HTTPException(status_code=403, detail="Not authorized to manage this event")
 
-    geo_unit_ids = [str(g) for g in payload.geo_unit_ids] if payload.geo_unit_ids else []
-    if geo_unit_ids:
-        geo_row = await db.execute(
-            text("SELECT COUNT(*) FROM geo_units WHERE id = ANY(CAST(:ids AS uuid[]))"), {"ids": geo_unit_ids}
-        )
-        if geo_row.scalar() != len(set(geo_unit_ids)):
-            raise HTTPException(status_code=404, detail="Geo unit not found")
+    geo_unit_ids = await _validate_geo_unit_ids(db, payload.geo_unit_ids)
+    await _ensure_team_name_free(db, team_event_id, payload.name)
 
     result = await db.execute(
         text("""
@@ -1231,16 +1276,12 @@ async def patch_team(
     if not fields:
         return {"updated": False}
 
+    if fields.get("name") is not None:
+        await _ensure_team_name_free(db, team_event_id, fields["name"], team_id)
+
     set_clause_parts = []
     if "geo_unit_ids" in fields:
-        geo_unit_ids = [str(g) for g in fields["geo_unit_ids"]] if fields["geo_unit_ids"] else []
-        if geo_unit_ids:
-            geo_row = await db.execute(
-                text("SELECT COUNT(*) FROM geo_units WHERE id = ANY(CAST(:ids AS uuid[]))"), {"ids": geo_unit_ids}
-            )
-            if geo_row.scalar() != len(set(geo_unit_ids)):
-                raise HTTPException(status_code=404, detail="Geo unit not found")
-        fields["geo_unit_ids"] = geo_unit_ids
+        fields["geo_unit_ids"] = await _validate_geo_unit_ids(db, fields["geo_unit_ids"])
         set_clause_parts.append("geo_unit_ids = CAST(:geo_unit_ids AS uuid[])")
 
     set_clause_parts.extend(f"{k} = :{k}" for k in fields if k != "geo_unit_ids")
@@ -1251,6 +1292,62 @@ async def patch_team(
     )
     await db.commit()
     return {"updated": True}
+
+
+@router.get("/{team_event_id}/teams/{team_id}/usage")
+async def get_team_usage(
+    team_event_id: UUID, team_id: UUID, requesting_user_id: UUID, db: AsyncSession = Depends(get_db)
+):
+    await _get_event_or_404(db, team_event_id)
+    if not await _can_manage_team_event(db, team_event_id, requesting_user_id):
+        raise HTTPException(status_code=403, detail="Not authorized to manage this event")
+    team_row = await db.execute(
+        text("SELECT 1 FROM team_event_teams WHERE id = :id AND team_event_id = :event_id"),
+        {"id": str(team_id), "event_id": str(team_event_id)},
+    )
+    if not team_row.fetchone():
+        raise HTTPException(status_code=404, detail="Team not found for this event")
+    return await _team_usage(db, team_id)
+
+
+@router.delete("/{team_event_id}/teams/{team_id}")
+async def delete_team(
+    team_event_id: UUID,
+    team_id: UUID,
+    requesting_user_id: UUID,
+    force: bool = False,
+    confirm_name: str | None = None,
+    db: AsyncSession = Depends(get_db),
+):
+    """Deletes a team. A team with participants or submissions is protected: only an event
+    manager can force it, and only by repeating the team's name. Forcing removes its
+    participants and leaves its submissions without a team."""
+    await _get_event_or_404(db, team_event_id)
+    if not await _can_manage_team_event(db, team_event_id, requesting_user_id):
+        raise HTTPException(status_code=403, detail="Not authorized to manage this event")
+
+    # Locking the teams keeps two deletes from dropping below two, and holds off new joins.
+    teams_result = await db.execute(
+        text("SELECT id, name FROM team_event_teams WHERE team_event_id = :event_id ORDER BY id FOR UPDATE"),
+        {"event_id": str(team_event_id)},
+    )
+    teams = {str(t.id): t.name for t in teams_result.fetchall()}
+    if str(team_id) not in teams:
+        raise HTTPException(status_code=404, detail="Team not found for this event")
+    if len(teams) <= 2:
+        raise HTTPException(status_code=400, detail="An event needs at least two teams")
+
+    if any((await _team_usage(db, team_id)).values()):
+        if not force:
+            raise HTTPException(status_code=409, detail="This team has participants or submissions")
+        if not await has_admin_role(db, requesting_user_id, "event_manager"):
+            raise HTTPException(status_code=403, detail="Only an event manager can delete a team that is in use")
+        if confirm_name != teams[str(team_id)]:
+            raise HTTPException(status_code=400, detail="The typed name does not match the team name")
+
+    await db.execute(text("DELETE FROM team_event_teams WHERE id = :id"), {"id": str(team_id)})
+    await db.commit()
+    return {"deleted": True}
 
 
 @router.post("/{team_event_id}/join")

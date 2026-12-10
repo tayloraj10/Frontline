@@ -45,6 +45,7 @@ export type TeamEventTeam = {
   logo_url: string | null;
   geo_unit_ids: string[];
   geo_display_names: string[];
+  geo_unit_types: string[];
 };
 
 export type TeamEventOrganizer = {
@@ -191,7 +192,7 @@ export async function createTeamEvent({
   submissionMode?: TeamEventSubmissionMode;
   requiresPhoto?: boolean;
   imageUrl?: string | null;
-  teams: { name: string; color?: string | null; logoUrl?: string | null }[];
+  teams: { name: string; color?: string | null; logoUrl?: string | null; geoUnitIds?: string[] }[];
 }): Promise<{ id: string; slug: string; team_ids: string[] }> {
   return postJson("/team-events", {
     requesting_user_id: requestingUserId,
@@ -204,7 +205,12 @@ export async function createTeamEvent({
     submission_mode: submissionMode,
     requires_photo: requiresPhoto,
     image_url: imageUrl ?? null,
-    teams: teams.map((t) => ({ name: t.name.trim(), color: t.color ?? null, logo_url: t.logoUrl ?? null })),
+    teams: teams.map((t) => ({
+      name: t.name.trim(),
+      color: t.color ?? null,
+      logo_url: t.logoUrl ?? null,
+      geo_unit_ids: t.geoUnitIds ?? [],
+    })),
   });
 }
 
@@ -300,6 +306,51 @@ export async function addTeamEventTeam({
     logo_url: logoUrl ?? null,
     geo_unit_ids: geoUnitIds ?? [],
   });
+}
+
+export type TeamUsage = { participants: number; groups: number; submissions: number };
+
+export async function getTeamUsage(teamEventId: string, teamId: string, requestingUserId: string): Promise<TeamUsage> {
+  const res = await fetch(
+    `${process.env.NEXT_PUBLIC_FASTAPI_URL}/api/team-events/${teamEventId}/teams/${teamId}/usage?requesting_user_id=${requestingUserId}`,
+    { cache: "no-store" },
+  );
+  if (!res.ok) throw new Error(await res.text());
+  return res.json() as Promise<TeamUsage>;
+}
+
+export async function deleteTeamEventTeam({
+  teamEventId,
+  teamId,
+  requestingUserId,
+  confirmName,
+}: {
+  teamEventId: string;
+  teamId: string;
+  requestingUserId: string;
+  /** Set only to override the protection on a team that is in use. */
+  confirmName?: string;
+}): Promise<{ deleted: boolean }> {
+  const params = new URLSearchParams({ requesting_user_id: requestingUserId });
+  if (confirmName !== undefined) {
+    params.set("force", "true");
+    params.set("confirm_name", confirmName);
+  }
+  return deleteJson(`/team-events/${teamEventId}/teams/${teamId}?${params}`);
+}
+
+export async function getGeoUnitsByType(
+  unitType: string,
+): Promise<{ units: { id: string; display_name: string }[]; bbox: [number, number, number, number] | null }> {
+  const res = await fetch(`${process.env.NEXT_PUBLIC_FASTAPI_URL}/api/geo-units/by-type/${unitType}`);
+  if (!res.ok) throw new Error(await res.text());
+  return res.json();
+}
+
+export async function getGeoUnitsBbox(ids: string[]): Promise<[number, number, number, number]> {
+  const res = await fetch(`${process.env.NEXT_PUBLIC_FASTAPI_URL}/api/geo-units/bbox?ids=${ids.join(",")}`);
+  if (!res.ok) throw new Error(await res.text());
+  return ((await res.json()) as { bbox: [number, number, number, number] }).bbox;
 }
 
 export async function joinTeamEvent({

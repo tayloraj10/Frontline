@@ -1,5 +1,6 @@
 "use client";
 
+import { Select } from "@/components/ui/fields";
 import FlowGuide from "@/components/walkthrough/FlowGuide";
 import { useEffect, useState } from "react";
 import Link from "next/link";
@@ -477,7 +478,7 @@ export default function TeamEventPageClient({
                   <div>
                     {groupOptInOpen === g.group_id ? (
                       <div className="space-y-2">
-                        <select
+                        <Select bare
                           value={groupOptInTeamId}
                           onChange={(e) => setGroupOptInTeamId(e.target.value)}
                           aria-label="Team"
@@ -487,7 +488,7 @@ export default function TeamEventPageClient({
                           {event.teams.map((t) => (
                             <option key={t.id} value={t.id}>{t.name}</option>
                           ))}
-                        </select>
+                        </Select>
                         <div className="space-y-2" role="radiogroup" aria-label="How members join">
                           <Choice selected={groupOptInCascade === "cascade_all_members"} onSelect={() => setGroupOptInCascade("cascade_all_members")}>
                             All members join automatically

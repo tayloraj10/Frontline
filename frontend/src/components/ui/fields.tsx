@@ -48,10 +48,12 @@ export function TextArea({ className, ...props }: TextareaHTMLAttributes<HTMLTex
   return <textarea className={cn(CONTROL, "resize-none", className)} {...props} />;
 }
 
-export function Select({ className, children, ...props }: SelectHTMLAttributes<HTMLSelectElement>) {
+/** Dropdown with its arrow inset from the edge. Use this instead of a plain select, whose native
+ * arrow sits against the border. Pass bare to bring your own box styles. */
+export function Select({ className, children, bare, ...props }: SelectHTMLAttributes<HTMLSelectElement> & { bare?: boolean }) {
   return (
     <div className="relative">
-      <select className={cn(CONTROL, "appearance-none pr-11 truncate", className)} {...props}>
+      <select className={cn(!bare && CONTROL, "appearance-none pr-11 truncate", className)} {...props}>
         {children}
       </select>
       <svg

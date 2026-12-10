@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Info } from "lucide-react";
+import { Select } from "@/components/ui/fields";
 import { downloadImage, shareImage } from "@/lib/share";
 import { canReviewTeamEvent, getTeamEventAdminSummary, type StatsInterval, type TeamEventAdminSummary } from "@/lib/teamEvents";
 import { resolveTeamColor } from "@/lib/teamColors";
@@ -169,17 +170,19 @@ export default function EventShareExportSection({ teamEventId, eventTitle, event
                   </button>
                 ))}
               </div>
-              <select
-                value={selectedTeamId}
-                onChange={(e) => setSelectedTeamId(e.target.value)}
-                className="w-full mb-3 bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-2 text-sm text-zinc-200"
-              >
-                {teams.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.name}
-                  </option>
-                ))}
-              </select>
+              <div className="mb-3">
+                <Select bare
+                  value={selectedTeamId}
+                  onChange={(e) => setSelectedTeamId(e.target.value)}
+                  className="w-full bg-zinc-900 border border-zinc-800 rounded-lg px-3 py-2 text-sm text-zinc-200"
+                >
+                  {teams.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name}
+                    </option>
+                  ))}
+                </Select>
+              </div>
               <button
                 type="button"
                 disabled={!selectedTeamStats}
@@ -206,7 +209,7 @@ export default function EventShareExportSection({ teamEventId, eventTitle, event
                   </div>
 
                   <div className="mb-3 flex justify-center">
-                    <select
+                    <Select bare
                       value={bgStyle}
                       onChange={(e) => setBgStyle(e.target.value as CardBgStyle)}
                       className="rounded-lg border border-zinc-800/40 bg-zinc-900 px-2.5 py-1.5 text-[11px] font-medium text-zinc-300 touch-manipulation"
@@ -216,7 +219,7 @@ export default function EventShareExportSection({ teamEventId, eventTitle, event
                           {opt.label}
                         </option>
                       ))}
-                    </select>
+                    </Select>
                   </div>
 
                   <div className="flex justify-center">
