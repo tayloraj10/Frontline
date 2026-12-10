@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { X } from "lucide-react";
+import ReleaseNoteItems from "@/components/ReleaseNoteItems";
 import { formatReleaseDate, latestRelease } from "@/lib/releaseNotes";
 
 /** Bottom sheet on phones, centered card on larger screens. Shows only the latest release. */
@@ -48,14 +49,9 @@ export default function WhatsNewModal({ open, onClose }: { open: boolean; onClos
             <X className="h-5 w-5" aria-hidden="true" />
           </button>
         </div>
-        <ul className="flex flex-col gap-2 overflow-y-auto px-5 py-4 text-sm text-zinc-300 leading-relaxed">
-          {latestRelease.items.map((item) => (
-            <li key={item} className="flex gap-2">
-              <span className="mt-2 w-1.5 h-1.5 rounded-full bg-emerald-400/70 shrink-0" />
-              <span>{item}</span>
-            </li>
-          ))}
-        </ul>
+        <div className="overflow-y-auto px-5 py-4">
+          <ReleaseNoteItems release={latestRelease} />
+        </div>
         <div className="px-5">
           <Link
             href="/whats-new"

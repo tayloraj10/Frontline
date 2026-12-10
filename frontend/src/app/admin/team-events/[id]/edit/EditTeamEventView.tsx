@@ -1,7 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { Camera } from "lucide-react";
 import Link from "next/link";
+import { Select } from "@/components/ui/fields";
+import ConfirmModal from "@/components/ui/ConfirmModal";
+import { useRouter } from "@/lib/useProgressRouter";
 import {
   patchTeamEvent,
   addTeamEventOrganizer,
@@ -15,8 +19,18 @@ import {
   type TeamEventStatus,
   type TeamEventSubmissionMode,
 } from "@/lib/teamEvents";
-import { resolveTeamColor, TEAM_COLORS } from "@/lib/teamColors";
-import GeofencePicker, { type GeofenceArea } from "../../GeofencePicker";
+import { resolveTeamColor } from "@/lib/teamColors";
+import TeamEditorRow from "../../TeamEditorRow";
+import GenerateTeamsPanel from "../../GenerateTeamsPanel";
+import TeamDeleteDialog from "../../TeamDeleteDialog";
+import {
+  draftFromTeam,
+  extractErrorMessage,
+  hasDuplicateNames,
+  newTeamDraft,
+  teamsFromAreas,
+  type TeamDraft,
+} from "../../teamDrafts";
 
 type UserSearchResult = { id: string; username: string | null; email: string };
 
@@ -25,17 +39,6 @@ const dateInputCls = `${inputCls} [&::-webkit-calendar-picker-indicator]:invert 
 const labelCls = "block text-sm font-medium text-zinc-400 mb-1.5";
 const cardCls = "rounded-2xl border border-zinc-800/40 bg-zinc-900/60 shadow-elevation-1 p-5 space-y-4";
 const sectionTitleCls = "text-xs font-bold text-zinc-500 uppercase tracking-wider";
-
-function extractErrorMessage(err: unknown, fallback: string): string {
-  if (!(err instanceof Error)) return fallback;
-  try {
-    const parsed = JSON.parse(err.message);
-    if (parsed && typeof parsed.detail === "string") return parsed.detail;
-  } catch {
-    // not JSON
-  }
-  return fallback;
-}
 
 function toLocalDateTimeInput(iso: string | null): string {
   if (!iso) return "";
@@ -53,47 +56,169 @@ const STATUS_BADGE: Record<TeamEventStatus, string> = {
   cancelled: "bg-red-900/60 text-red-400 border-red-800",
 };
 
+type Details = {
+  title: string;
+  description: string;
+  startsAt: string;
+  endsAt: string;
+  submissionMode: TeamEventSubmissionMode;
+  requiresPhoto: boolean;
+  imageUrl: string | null;
+};
+
+/** What the server would be sent for a team, to tell whether it changed. */
+const teamKey = (t: TeamDraft) =>
+  JSON.stringify([t.name.trim(), t.color, t.logoUrl, t.areas.map((a) => a.geoUnitId)]);
+
 export default function EditTeamEventView({
   event,
   requestingUserId,
   isAdmin,
+  onDirtyChange,
 }: {
   event: TeamEventDetail;
   requestingUserId: string;
   isAdmin: boolean;
+  /** Lets the parent warn before it swaps this view out with unsaved changes. */
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
+  const router = useRouter();
   const [status, setStatus] = useState(event.status);
   const [statusSaving, setStatusSaving] = useState(false);
   const [statusError, setStatusError] = useState<string | null>(null);
 
-  const [title, setTitle] = useState(event.title);
-  const [description, setDescription] = useState(event.description ?? "");
-  const [startsAt, setStartsAt] = useState(toLocalDateTimeInput(event.starts_at));
-  const [endsAt, setEndsAt] = useState(toLocalDateTimeInput(event.ends_at));
-  const [submissionMode, setSubmissionMode] = useState<TeamEventSubmissionMode>(event.submission_mode);
-  const [requiresPhoto, setRequiresPhoto] = useState(event.requires_photo);
-  const [imageUrl, setImageUrl] = useState(event.image_url);
+  const [savedDetails, setSavedDetails] = useState<Details>(() => ({
+    title: event.title,
+    description: event.description ?? "",
+    startsAt: toLocalDateTimeInput(event.starts_at),
+    endsAt: toLocalDateTimeInput(event.ends_at),
+    submissionMode: event.submission_mode,
+    requiresPhoto: event.requires_photo,
+    imageUrl: event.image_url,
+  }));
+  const [details, setDetails] = useState<Details>(savedDetails);
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
-  const [detailsSaving, setDetailsSaving] = useState(false);
-  const [detailsError, setDetailsError] = useState<string | null>(null);
-  const [detailsSaved, setDetailsSaved] = useState(false);
+  const setDetail = (fields: Partial<Details>) => setDetails((prev) => ({ ...prev, ...fields }));
 
-  const [teams, setTeams] = useState(
-    event.teams.map((t) => ({ ...t, logoFile: null as File | null, logoPreview: null as string | null }))
-  );
-  const [teamSavingId, setTeamSavingId] = useState<string | null>(null);
-  const [teamErrors, setTeamErrors] = useState<Record<string, string>>({});
-  const teamLogoInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
+  const [savedTeams, setSavedTeams] = useState<TeamDraft[]>(() => event.teams.map(draftFromTeam));
+  const [teams, setTeams] = useState<TeamDraft[]>(savedTeams);
+  // Only one map is open at a time: each one is a WebGL context.
+  const [openMap, setOpenMap] = useState<string | null>(null);
+  const [deletingTeam, setDeletingTeam] = useState<TeamDraft | null>(null);
 
-  const [newTeamName, setNewTeamName] = useState("");
-  const [newTeamColor, setNewTeamColor] = useState(TEAM_COLORS[0].value);
-  const [newTeamLogoFile, setNewTeamLogoFile] = useState<File | null>(null);
-  const [newTeamLogoPreview, setNewTeamLogoPreview] = useState<string | null>(null);
-  const [addingTeam, setAddingTeam] = useState(false);
-  const [addTeamError, setAddTeamError] = useState<string | null>(null);
-  const newTeamLogoInputRef = useRef<HTMLInputElement | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [confirmReview, setConfirmReview] = useState(false);
+
+  const detailsDirty = !!imageFile || JSON.stringify(details) !== JSON.stringify(savedDetails);
+  const savedByKey = new Map(savedTeams.map((t) => [t.key, t]));
+  const isTeamDirty = (t: TeamDraft) => {
+    const saved = savedByKey.get(t.key);
+    return !saved || !!t.logoFile || teamKey(t) !== teamKey(saved);
+  };
+  const dirty = detailsDirty || teams.some(isTeamDirty);
+
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
+  useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
+
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
+
+  const updateTeam = (key: string, fields: Partial<TeamDraft>) =>
+    setTeams((prev) => prev.map((t) => (t.key === key ? { ...t, ...fields } : t)));
+
+  const removeTeam = (key: string) => {
+    setTeams((prev) => prev.filter((t) => t.key !== key));
+    setSavedTeams((prev) => prev.filter((t) => t.key !== key));
+  };
+
+  const discard = () => {
+    setDetails(savedDetails);
+    setImageFile(null);
+    setImagePreview(null);
+    setTeams(savedTeams);
+    setOpenMap(null);
+    setSaveError(null);
+  };
+
+  const validate = (): string | null => {
+    if (!details.title.trim()) return "The event needs a title";
+    if (!details.startsAt) return "The event needs a start time";
+    if (details.endsAt && new Date(details.endsAt) <= new Date(details.startsAt)) return "The end must be after the start";
+    if (teams.some((t) => !t.name.trim())) return "Every team needs a name";
+    if (hasDuplicateNames(teams)) return "Team names must be unique";
+    return null;
+  };
+
+  // Saves one thing at a time and records each success, so retrying never adds a team twice.
+  const handleSave = async () => {
+    const invalid = validate();
+    setSaveError(invalid);
+    if (invalid) return;
+    setSaving(true);
+    let label = "details";
+    try {
+      if (detailsDirty) {
+        const imageUrl = imageFile ? await uploadTeamEventImage(imageFile) : details.imageUrl;
+        const sent = { ...details, imageUrl };
+        await patchTeamEvent({
+          teamEventId: event.id,
+          requestingUserId,
+          title: sent.title,
+          description: sent.description,
+          startsAt: new Date(sent.startsAt).toISOString(),
+          endsAt: sent.endsAt ? new Date(sent.endsAt).toISOString() : null,
+          submissionMode: sent.submissionMode,
+          requiresPhoto: sent.requiresPhoto,
+          imageUrl,
+        });
+        setSavedDetails(sent);
+        setDetails(sent);
+        setImageFile(null);
+        setImagePreview(null);
+      }
+
+      for (const team of teams.filter(isTeamDirty)) {
+        label = team.name.trim();
+        const logoUrl = team.logoFile ? await uploadTeamEventLogo(team.logoFile) : team.logoUrl;
+        const fields = {
+          teamEventId: event.id,
+          requestingUserId,
+          name: team.name.trim(),
+          color: team.color,
+          logoUrl,
+          geoUnitIds: team.areas.map((a) => a.geoUnitId),
+        };
+        let id = team.id;
+        if (id) await updateTeamEventTeam({ ...fields, teamId: id });
+        else id = (await addTeamEventTeam(fields)).id;
+
+        const stored = { ...team, id, name: fields.name, logoUrl, logoFile: null, logoPreview: null };
+        updateTeam(team.key, { id, name: fields.name, logoUrl, logoFile: null, logoPreview: null });
+        setSavedTeams((prev) =>
+          prev.some((t) => t.key === team.key)
+            ? prev.map((t) => (t.key === team.key ? stored : t))
+            : [...prev, stored]
+        );
+      }
+    } catch (err) {
+      setSaveError(`${label}: ${extractErrorMessage(err, "failed to save")}`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const defaultUnitType = teams.flatMap((t) => t.areas).find((a) => a.unitType)?.unitType;
+  const allAreaIds = teams.flatMap((t) => t.areas.map((a) => a.geoUnitId));
+  const [generating, setGenerating] = useState(false);
 
   const [organizers, setOrganizers] = useState<TeamEventOrganizer[]>(event.organizers);
   const [organizerQuery, setOrganizerQuery] = useState("");
@@ -114,139 +239,9 @@ export default function EditTeamEventView({
     }
   };
 
-  const handleSaveDetails = async () => {
-    setDetailsSaving(true);
-    setDetailsError(null);
-    setDetailsSaved(false);
-    try {
-      const nextImageUrl = imageFile ? await uploadTeamEventImage(imageFile) : imageUrl;
-      await patchTeamEvent({
-        teamEventId: event.id,
-        requestingUserId,
-        title,
-        description,
-        startsAt: startsAt ? new Date(startsAt).toISOString() : undefined,
-        endsAt: endsAt ? new Date(endsAt).toISOString() : null,
-        submissionMode,
-        requiresPhoto,
-        imageUrl: nextImageUrl,
-      });
-      setImageUrl(nextImageUrl);
-      setImageFile(null);
-      setImagePreview(null);
-      setDetailsSaved(true);
-    } catch (err) {
-      setDetailsError(extractErrorMessage(err, "Failed to save details"));
-    } finally {
-      setDetailsSaving(false);
-    }
-  };
-
-  const updateTeamDraft = (
-    id: string,
-    fields: Partial<{ name: string; color: string | null; geo_unit_ids: string[]; geo_display_names: string[] }>
-  ) => {
-    setTeams((prev) => prev.map((t) => (t.id === id ? { ...t, ...fields } : t)));
-  };
-
-  const [geofenceEditingId, setGeofenceEditingId] = useState<string | null>(null);
-  const [geofenceSavingId, setGeofenceSavingId] = useState<string | null>(null);
-
-  const handleSetGeofence = async (id: string, areas: GeofenceArea[]) => {
-    setGeofenceSavingId(id);
-    setTeamErrors((prev) => ({ ...prev, [id]: "" }));
-    try {
-      await updateTeamEventTeam({
-        teamEventId: event.id,
-        teamId: id,
-        requestingUserId,
-        geoUnitIds: areas.map((a) => a.geoUnitId),
-      });
-      updateTeamDraft(id, {
-        geo_unit_ids: areas.map((a) => a.geoUnitId),
-        geo_display_names: areas.map((a) => a.displayName),
-      });
-    } catch (err) {
-      setTeamErrors((prev) => ({ ...prev, [id]: extractErrorMessage(err, "Failed to save area") }));
-    } finally {
-      setGeofenceSavingId(null);
-    }
-  };
-
-  const handleClearGeofences = async (id: string) => {
-    await handleSetGeofence(id, []);
-  };
-
-  const updateTeamLogoFile = (id: string, file: File | null) => {
-    setTeams((prev) =>
-      prev.map((t) => (t.id === id ? { ...t, logoFile: file, logoPreview: file ? URL.createObjectURL(file) : null } : t))
-    );
-  };
-
-  const handleSaveTeam = async (id: string) => {
-    const team = teams.find((t) => t.id === id);
-    if (!team) return;
-    setTeamSavingId(id);
-    setTeamErrors((prev) => ({ ...prev, [id]: "" }));
-    try {
-      const logoUrl = team.logoFile ? await uploadTeamEventLogo(team.logoFile) : team.logo_url;
-      await updateTeamEventTeam({
-        teamEventId: event.id,
-        teamId: id,
-        requestingUserId,
-        name: team.name,
-        color: team.color,
-        logoUrl,
-      });
-      setTeams((prev) =>
-        prev.map((t) => (t.id === id ? { ...t, logo_url: logoUrl, logoFile: null, logoPreview: null } : t))
-      );
-    } catch (err) {
-      setTeamErrors((prev) => ({ ...prev, [id]: extractErrorMessage(err, "Failed to save team") }));
-    } finally {
-      setTeamSavingId(null);
-    }
-  };
-
-  const handleAddTeam = async () => {
-    if (!newTeamName.trim() || addingTeam) return;
-    setAddingTeam(true);
-    setAddTeamError(null);
-    try {
-      const logoUrl = newTeamLogoFile ? await uploadTeamEventLogo(newTeamLogoFile) : null;
-      const created = await addTeamEventTeam({
-        teamEventId: event.id,
-        requestingUserId,
-        name: newTeamName,
-        color: newTeamColor,
-        logoUrl,
-      });
-      setTeams((prev) => [
-        ...prev,
-        {
-          id: created.id,
-          name: newTeamName.trim(),
-          color: newTeamColor,
-          logo_url: logoUrl,
-          geo_unit_ids: [],
-          geo_display_names: [],
-          logoFile: null,
-          logoPreview: null,
-        },
-      ]);
-      setNewTeamName("");
-      setNewTeamColor(TEAM_COLORS[(teams.length + 1) % TEAM_COLORS.length].value);
-      setNewTeamLogoFile(null);
-      setNewTeamLogoPreview(null);
-    } catch (err) {
-      setAddTeamError(extractErrorMessage(err, "Failed to add team"));
-    } finally {
-      setAddingTeam(false);
-    }
-  };
-
   useEffect(() => {
     if (organizerQuery.trim().length < 2) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setOrganizerResults([]);
       return;
     }
@@ -295,11 +290,11 @@ export default function EditTeamEventView({
   };
 
   return (
-    <div className="space-y-6">
+    <div className={`space-y-6 ${dirty ? "pb-20" : ""}`}>
       <div className="flex items-start justify-between gap-4">
-        <div>
+        <div className="min-w-0">
           <h1 className="font-display font-extrabold text-2xl tracking-tight text-zinc-100">
-            {event.title}
+            {savedDetails.title}
           </h1>
         </div>
         <span className={`shrink-0 text-[10px] font-bold px-2.5 py-1 rounded-full border uppercase tracking-wide ${STATUS_BADGE[status]}`}>
@@ -307,173 +302,179 @@ export default function EditTeamEventView({
         </span>
       </div>
 
+      {isAdmin && (
+        <div className={cardCls}>
+          <h2 className={sectionTitleCls}>Status</h2>
+          <p className="text-xs text-zinc-500 -mt-2">Changes to the status apply right away.</p>
+          <div className="sm:w-56">
+            <Select bare
+              className={`${inputCls} w-full`}
+              value={status}
+              disabled={statusSaving}
+              onChange={(e) => handleStatusChange(e.target.value as TeamEventStatus)}
+            >
+              {STATUSES.map((s) => (
+                <option key={s} value={s}>{s}</option>
+              ))}
+            </Select>
+          </div>
+          {statusError && <p className="text-sm text-red-400">{statusError}</p>}
+        </div>
+      )}
+
+      {isAdmin && (
+        <div className={cardCls}>
+          <h2 className={sectionTitleCls}>Details</h2>
+          <div>
+            <label className={labelCls}>Cover image</label>
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => imageInputRef.current?.click()}
+                className="relative w-20 h-14 rounded-lg overflow-hidden bg-zinc-800 border-2 border-zinc-700 shrink-0 hover:border-zinc-500 transition-colors duration-150 active:scale-[0.97] touch-manipulation group"
+              >
+                {imagePreview || details.imageUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={imagePreview ?? details.imageUrl ?? ""} alt="Cover" className="w-full h-full object-cover" />
+                ) : (
+                  <span className="flex items-center justify-center w-full h-full text-[10px] font-medium text-zinc-500">
+                    Upload
+                  </span>
+                )}
+                <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                  <Camera className="w-4 h-4 text-white" aria-hidden />
+                </div>
+              </button>
+              <input
+                ref={imageInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0] ?? null;
+                  setImageFile(file);
+                  setImagePreview(file ? URL.createObjectURL(file) : null);
+                }}
+              />
+              {(imagePreview || details.imageUrl) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setImageFile(null);
+                    setImagePreview(null);
+                    setDetail({ imageUrl: null });
+                  }}
+                  className="min-h-11 px-4 rounded-lg border border-zinc-800 text-sm font-medium text-zinc-400 hover:bg-zinc-900 active:bg-zinc-900 active:scale-[0.97] transition-[background-color,transform] duration-150 touch-manipulation"
+                >
+                  Remove
+                </button>
+              )}
+            </div>
+          </div>
+          <div>
+            <label className={labelCls}>Title</label>
+            <input className={`${inputCls} w-full`} value={details.title} onChange={(e) => setDetail({ title: e.target.value })} />
+          </div>
+          <div>
+            <label className={labelCls}>Description</label>
+            <textarea
+              className={`${inputCls} w-full`}
+              rows={3}
+              value={details.description}
+              onChange={(e) => setDetail({ description: e.target.value })}
+            />
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className={labelCls}>Starts</label>
+              <input
+                type="datetime-local"
+                className={`${dateInputCls} w-full`}
+                value={details.startsAt}
+                onChange={(e) => setDetail({ startsAt: e.target.value })}
+              />
+            </div>
+            <div>
+              <label className={labelCls}>Ends (optional)</label>
+              <input
+                type="datetime-local"
+                className={`${dateInputCls} w-full`}
+                value={details.endsAt}
+                onChange={(e) => setDetail({ endsAt: e.target.value })}
+              />
+            </div>
+          </div>
+          <div>
+            <label className={labelCls}>How submissions get attributed</label>
+            <Select bare
+              className={`${inputCls} w-full`}
+              value={details.submissionMode}
+              onChange={(e) => setDetail({ submissionMode: e.target.value as TeamEventSubmissionMode })}
+            >
+              <option value="manual_opt_in">Manual opt-in: participant checks a box on the submission</option>
+              <option value="automatic">Automatic: any active-event cleanup by a participant counts</option>
+            </Select>
+          </div>
+          <label className="flex items-center gap-2.5 text-sm text-zinc-300">
+            <input
+              type="checkbox"
+              className="w-4 h-4 accent-emerald-600"
+              checked={details.requiresPhoto}
+              onChange={(e) => setDetail({ requiresPhoto: e.target.checked })}
+            />
+            Require a photo with every submission
+          </label>
+        </div>
+      )}
+
       <div className={cardCls}>
         <h2 className={sectionTitleCls}>Teams</h2>
         {isAdmin ? (
           <div className="space-y-3">
-            {teams.map((t) => (
-              <div key={t.id} className="flex flex-col gap-2 pb-3 border-b border-zinc-800/60 last:border-b-0 last:pb-0">
-                <div className="flex items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={() => teamLogoInputRefs.current[t.id]?.click()}
-                    aria-label="Upload team logo"
-                    className="relative w-11 h-11 rounded-full overflow-hidden bg-zinc-800 border-2 border-zinc-700 shrink-0 hover:border-zinc-500 transition-colors duration-150 active:scale-[0.95] touch-manipulation group"
-                  >
-                    {t.logoPreview || t.logo_url ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={t.logoPreview ?? t.logo_url ?? ""} alt="" className="w-full h-full object-cover" />
-                    ) : (
-                      <span
-                        className="flex items-center justify-center w-full h-full text-xs font-bold text-white"
-                        style={{ backgroundColor: resolveTeamColor(t.color) }}
-                      >
-                        {t.name ? t.name[0].toUpperCase() : "+"}
-                      </span>
-                    )}
-                    <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
-                      <svg className="w-4 h-4 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
-                      </svg>
-                    </div>
-                  </button>
-                  <input
-                    ref={(el) => { teamLogoInputRefs.current[t.id] = el; }}
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp"
-                    className="hidden"
-                    onChange={(e) => updateTeamLogoFile(t.id, e.target.files?.[0] ?? null)}
-                  />
-                  <input
-                    className={`${inputCls} flex-1`}
-                    value={t.name}
-                    onChange={(e) => updateTeamDraft(t.id, { name: e.target.value })}
-                  />
-                  <button
-                    onClick={() => handleSaveTeam(t.id)}
-                    disabled={teamSavingId === t.id}
-                    className="shrink-0 min-h-11 px-4 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-emerald-950 text-sm font-semibold shadow-elevation-2 transition-[background-color,transform] duration-150 active:scale-[0.97] disabled:opacity-40 touch-manipulation"
-                  >
-                    {teamSavingId === t.id ? "Saving..." : "Save"}
-                  </button>
-                </div>
-                <div className="flex flex-wrap items-center gap-1.5 pl-14">
-                  {TEAM_COLORS.map((c) => (
-                    <button
-                      key={c.value}
-                      type="button"
-                      onClick={() => updateTeamDraft(t.id, { color: c.value })}
-                      aria-label={c.value}
-                      className={`w-6 h-6 rounded-full ${c.swatch} transition-transform duration-150 ${
-                        t.color === c.value ? "ring-2 ring-offset-2 ring-offset-zinc-900 ring-white scale-110" : "opacity-50 hover:opacity-80"
-                      }`}
-                    />
-                  ))}
-                </div>
-                <div className="flex flex-wrap items-center gap-2 pl-14">
-                  <span className="text-xs text-zinc-400">
-                    {t.geo_display_names.length > 0
-                      ? `Areas: ${t.geo_display_names.join(", ")}`
-                      : "No areas assigned"}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setGeofenceEditingId(geofenceEditingId === t.id ? null : t.id)}
-                    className="text-xs font-semibold text-emerald-400 hover:text-emerald-300"
-                  >
-                    {geofenceEditingId === t.id ? "Close" : t.geo_display_names.length > 0 ? "Change" : "Assign areas"}
-                  </button>
-                  {t.geo_unit_ids.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => handleClearGeofences(t.id)}
-                      disabled={geofenceSavingId === t.id}
-                      className="text-xs font-semibold text-red-400 hover:text-red-300 disabled:opacity-40"
-                    >
-                      Clear
-                    </button>
-                  )}
-                </div>
-                {geofenceEditingId === t.id && (
-                  <div className="pl-14">
-                    <GeofencePicker
-                      initialSelected={t.geo_unit_ids.map((id, i) => ({
-                        geoUnitId: id,
-                        displayName: t.geo_display_names[i] ?? id,
-                        unitType: "",
-                      }))}
-                      onChange={(areas) => handleSetGeofence(t.id, areas)}
-                    />
-                    {geofenceSavingId === t.id && <p className="text-xs text-zinc-400 mt-1">Saving area...</p>}
-                  </div>
-                )}
-                {teamErrors[t.id] && <p className="text-sm text-red-400 pl-14">{teamErrors[t.id]}</p>}
-              </div>
+            {teams.map((t, i) => (
+              <TeamEditorRow
+                key={t.key}
+                team={t}
+                placeholder={`Team ${i + 1} name`}
+                onChange={(fields) => updateTeam(t.key, fields)}
+                onDelete={() => (t.id ? setDeletingTeam(t) : removeTeam(t.key))}
+                deleteDisabled={!!t.id && savedTeams.length <= 2}
+                areasOpen={openMap === t.key}
+                onToggleAreas={() => {
+                  setGenerating(false);
+                  setOpenMap(openMap === t.key ? null : t.key);
+                }}
+                defaultUnitType={defaultUnitType}
+                nearbyAreaIds={allAreaIds}
+              />
             ))}
-            <div className="flex flex-col gap-2 pt-1">
-              <div className="flex items-center gap-3">
+            {generating ? (
+              <GenerateTeamsPanel
+                defaultUnitType={defaultUnitType}
+                onGenerate={(areas) => setTeams((prev) => [...prev, ...teamsFromAreas(areas, prev)])}
+                onClose={() => setGenerating(false)}
+              />
+            ) : (
+              <div className="flex flex-wrap gap-x-4">
                 <button
                   type="button"
-                  onClick={() => newTeamLogoInputRef.current?.click()}
-                  aria-label="Upload team logo"
-                  className="relative w-11 h-11 rounded-full overflow-hidden bg-zinc-800 border-2 border-zinc-700 shrink-0 hover:border-zinc-500 transition-colors duration-150 active:scale-[0.95] touch-manipulation group"
+                  onClick={() => setTeams((prev) => [...prev, newTeamDraft(prev)])}
+                  className="min-h-9 text-sm font-medium text-emerald-400 hover:text-emerald-300 touch-manipulation"
                 >
-                  {newTeamLogoPreview ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={newTeamLogoPreview} alt="" className="w-full h-full object-cover" />
-                  ) : (
-                    <span className="flex items-center justify-center w-full h-full text-xs font-bold text-zinc-500">
-                      {newTeamName ? newTeamName[0].toUpperCase() : "+"}
-                    </span>
-                  )}
-                  <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
-                    <svg className="w-4 h-4 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
-                    </svg>
-                  </div>
+                  + Add team
                 </button>
-                <input
-                  ref={newTeamLogoInputRef}
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp"
-                  className="hidden"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0] ?? null;
-                    setNewTeamLogoFile(file);
-                    setNewTeamLogoPreview(file ? URL.createObjectURL(file) : null);
-                  }}
-                />
-                <input
-                  className={`${inputCls} flex-1`}
-                  placeholder="New team name"
-                  value={newTeamName}
-                  onChange={(e) => setNewTeamName(e.target.value)}
-                />
                 <button
-                  onClick={handleAddTeam}
-                  disabled={!newTeamName.trim() || addingTeam}
-                  className="shrink-0 min-h-11 px-4 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-emerald-950 text-sm font-semibold shadow-elevation-2 transition-[background-color,transform] duration-150 active:scale-[0.97] disabled:opacity-40 touch-manipulation"
+                  type="button"
+                  onClick={() => {
+                    setOpenMap(null);
+                    setGenerating(true);
+                  }}
+                  className="min-h-9 text-sm font-medium text-emerald-400 hover:text-emerald-300 touch-manipulation"
                 >
-                  {addingTeam ? "Adding..." : "Add team"}
+                  Generate teams from areas
                 </button>
               </div>
-              <div className="flex flex-wrap items-center gap-1.5 pl-14">
-                {TEAM_COLORS.map((c) => (
-                  <button
-                    key={c.value}
-                    type="button"
-                    onClick={() => setNewTeamColor(c.value)}
-                    aria-label={c.value}
-                    className={`w-6 h-6 rounded-full ${c.swatch} transition-transform duration-150 ${
-                      newTeamColor === c.value ? "ring-2 ring-offset-2 ring-offset-zinc-900 ring-white scale-110" : "opacity-50 hover:opacity-80"
-                    }`}
-                  />
-                ))}
-              </div>
-              {addTeamError && <p className="text-sm text-red-400 pl-14">{addTeamError}</p>}
-            </div>
+            )}
           </div>
         ) : (
           <div className="flex flex-wrap gap-3">
@@ -482,10 +483,10 @@ export default function EditTeamEventView({
                 key={t.id}
                 className="flex items-center gap-2 px-3 py-2 rounded-xl bg-zinc-950/60 border border-zinc-800"
               >
-                {t.logo_url ? (
+                {t.logoUrl ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
-                    src={t.logo_url}
+                    src={t.logoUrl}
                     alt=""
                     className="w-7 h-7 rounded-full object-cover shrink-0 border border-zinc-700"
                   />
@@ -504,142 +505,6 @@ export default function EditTeamEventView({
           </div>
         )}
       </div>
-
-      {isAdmin && (
-        <div className={cardCls}>
-          <h2 className={sectionTitleCls}>Details</h2>
-          <div>
-            <label className={labelCls}>Cover image</label>
-            <div className="flex items-center gap-3">
-              <button
-                type="button"
-                onClick={() => imageInputRef.current?.click()}
-                className="relative w-20 h-14 rounded-lg overflow-hidden bg-zinc-800 border-2 border-zinc-700 shrink-0 hover:border-zinc-500 transition-colors duration-150 active:scale-[0.97] touch-manipulation group"
-              >
-                {imagePreview || imageUrl ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={imagePreview ?? imageUrl ?? ""} alt="Cover" className="w-full h-full object-cover" />
-                ) : (
-                  <span className="flex items-center justify-center w-full h-full text-[10px] font-medium text-zinc-500">
-                    Upload
-                  </span>
-                )}
-                <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
-                  <svg className="w-4 h-4 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
-                  </svg>
-                </div>
-              </button>
-              <input
-                ref={imageInputRef}
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                className="hidden"
-                onChange={(e) => {
-                  const file = e.target.files?.[0] ?? null;
-                  setImageFile(file);
-                  setImagePreview(file ? URL.createObjectURL(file) : null);
-                }}
-              />
-              {(imagePreview || imageUrl) && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setImageFile(null);
-                    setImagePreview(null);
-                    setImageUrl(null);
-                  }}
-                  className="min-h-11 px-4 rounded-lg border border-zinc-800 text-sm font-medium text-zinc-400 hover:bg-zinc-900 active:bg-zinc-900 active:scale-[0.97] transition-[background-color,transform] duration-150 touch-manipulation"
-                >
-                  Remove
-                </button>
-              )}
-            </div>
-          </div>
-          <div>
-            <label className={labelCls}>Title</label>
-            <input className={`${inputCls} w-full`} value={title} onChange={(e) => setTitle(e.target.value)} />
-          </div>
-          <div>
-            <label className={labelCls}>Description</label>
-            <textarea
-              className={`${inputCls} w-full`}
-              rows={3}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-            />
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className={labelCls}>Starts</label>
-              <input
-                type="datetime-local"
-                className={`${dateInputCls} w-full`}
-                value={startsAt}
-                onChange={(e) => setStartsAt(e.target.value)}
-              />
-            </div>
-            <div>
-              <label className={labelCls}>Ends (optional)</label>
-              <input
-                type="datetime-local"
-                className={`${dateInputCls} w-full`}
-                value={endsAt}
-                onChange={(e) => setEndsAt(e.target.value)}
-              />
-            </div>
-          </div>
-          <div>
-            <label className={labelCls}>How submissions get attributed</label>
-            <select
-              className={`${inputCls} w-full`}
-              value={submissionMode}
-              onChange={(e) => setSubmissionMode(e.target.value as TeamEventSubmissionMode)}
-            >
-              <option value="manual_opt_in">Manual opt-in: participant checks a box on the submission</option>
-              <option value="automatic">Automatic: any active-event cleanup by a participant counts</option>
-            </select>
-          </div>
-          <label className="flex items-center gap-2.5 text-sm text-zinc-300">
-            <input
-              type="checkbox"
-              className="w-4 h-4 accent-emerald-600"
-              checked={requiresPhoto}
-              onChange={(e) => setRequiresPhoto(e.target.checked)}
-            />
-            Require a photo with every submission
-          </label>
-          <div className="flex items-center gap-3">
-            <button
-              onClick={handleSaveDetails}
-              disabled={detailsSaving}
-              className="min-h-11 px-5 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-emerald-950 text-sm font-semibold shadow-elevation-2 transition-[background-color,transform] duration-150 active:scale-[0.97] disabled:opacity-40 touch-manipulation"
-            >
-              {detailsSaving ? "Saving..." : "Save details"}
-            </button>
-            {detailsSaved && !detailsSaving && <span className="text-sm text-emerald-400">Saved.</span>}
-          </div>
-          {detailsError && <p className="text-sm text-red-400">{detailsError}</p>}
-        </div>
-      )}
-
-      {isAdmin && (
-        <div className={cardCls}>
-          <h2 className={sectionTitleCls}>Status</h2>
-          <select
-            className={inputCls}
-            value={status}
-            disabled={statusSaving}
-            onChange={(e) => handleStatusChange(e.target.value as TeamEventStatus)}
-          >
-            {STATUSES.map((s) => (
-              <option key={s} value={s}>{s}</option>
-            ))}
-          </select>
-          {statusError && <p className="text-sm text-red-400">{statusError}</p>}
-        </div>
-      )}
 
       {isAdmin && (
         <div className={cardCls}>
@@ -703,11 +568,69 @@ export default function EditTeamEventView({
         <h2 className={sectionTitleCls}>Submissions</h2>
         <p className="text-xs text-zinc-500 -mt-2">
           Verify, correct, or delete individual submissions on the{" "}
-          <Link href={`/team-events/${event.id}/review`} className="text-emerald-400 hover:underline">
+          <Link
+            href={`/team-events/${event.id}/review`}
+            onClick={(e) => {
+              if (!dirty) return;
+              e.preventDefault();
+              setConfirmReview(true);
+            }}
+            className="text-emerald-400 hover:underline"
+          >
             review page
           </Link>.
         </p>
       </div>
+
+      {dirty && (
+        // Sits above the admin panel's own mobile tab bar.
+        <div role="status" className="fixed inset-x-3 bottom-[calc(4.75rem+env(safe-area-inset-bottom,0px))] sm:bottom-3 z-40 mx-auto flex max-w-md items-center justify-between gap-3 rounded-2xl bg-amber-400 px-4 py-2.5 text-amber-950 shadow-elevation-3">
+          <p className="min-w-0 flex-1 text-sm font-bold" role={saveError ? "alert" : undefined}>
+            {saveError ? <span className="text-red-900">{saveError}</span> : "Unsaved changes"}
+          </p>
+          <button
+            type="button"
+            onClick={discard}
+            disabled={saving}
+            className="min-h-9 shrink-0 rounded-xl px-3 text-sm font-bold text-amber-950 hover:bg-amber-500/60 touch-manipulation disabled:opacity-60 active:scale-[0.97]"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={handleSave}
+            disabled={saving}
+            className="min-h-9 shrink-0 rounded-xl bg-white px-4 text-sm font-extrabold text-zinc-900 shadow touch-manipulation disabled:opacity-60 active:scale-[0.97]"
+          >
+            {saving ? "Saving…" : "Save"}
+          </button>
+        </div>
+      )}
+
+      {deletingTeam?.id && (
+        <TeamDeleteDialog
+          teamEventId={event.id}
+          teamId={deletingTeam.id}
+          teamName={savedByKey.get(deletingTeam.key)?.name ?? deletingTeam.name}
+          requestingUserId={requestingUserId}
+          canOverride={isAdmin}
+          onClose={() => setDeletingTeam(null)}
+          onDeleted={() => {
+            removeTeam(deletingTeam.key);
+            setDeletingTeam(null);
+          }}
+        />
+      )}
+
+      <ConfirmModal
+        open={confirmReview}
+        title="Discard unsaved changes?"
+        message="Leaving for the review page drops the changes you have not saved."
+        confirmLabel="Discard"
+        cancelLabel="Keep editing"
+        onConfirm={() => router.push(`/team-events/${event.id}/review`)}
+        onCancel={() => setConfirmReview(false)}
+      />
     </div>
   );
 }

@@ -1,16 +1,48 @@
 {
-  "unreleased": [
-    "New \"What's new\" in your profile menu shows what changed in each release, with a dot when there is something you have not seen.",
-    "Cleanup event organizers now get a heads up when an event time looks off, such as an AM/PM mix-up or a 12 hour cleanup, both while creating it and on the event page.",
-    "The app header now shows the Frontline logo.",
-    "Fixed map buttons and panels overlapping on some screen sizes, and made the stats panel close button easy to see and click.",
-    "Tap an activity in the map panels to jump to it on the map. Profiles have a new map pin button on recent activity.",
-    "The hotspots list now closes when you tap Fly to, so you can see the map.",
-    "Big cleanup events can now be split into several routes, and you can see who's on each one. Pick your own route or get one assigned at check-in, and organizers can set route colors, the meetup point, people limits and route leaders. With automatic assignment, friends can get on the same route once they have all checked in. The route drawing map has terrain, street and satellite views and shows your other routes faded. When drawing a route, you can now drag any point to move it. Maps for events with several routes now have terrain, street and satellite views, and the check-in area can be shown or hidden.",
-    "Event maps now open full screen.",
-    "Event organizers can now see the names of people who RSVP'd maybe or can't go before the event."
-  ],
+  "unreleased": [],
   "releases": [
+    {
+      "version": "5.0.8",
+      "date": "2026-12-10",
+      "title": "Team events overhaul and multi-route cleanups",
+      "sections": [
+        {
+          "heading": "Team events",
+          "items": [
+            "Team events are easier to find: an Events button on the campaign map, a link on the Leaderboard page and a live dot on More. You get a reminder when logging a cleanup if you have not joined a live event.",
+            "Team events have a new look: the list shows what is live, coming up and past, live events show how many days are left, and teams are ranked in their own colors.",
+            "The team event stats page has a real scoreboard, a top contributors podium and map dots showing where cleanups happened. Tap an area to zoom to it.",
+            "Browse team event photos by team, tap to enlarge them and share a redesigned team card. Switching back to joining as yourself now works.",
+            "Team event organizers can mark submissions as reviewed or flag them with a reason, check whether each one is inside its team's area, and download everything as CSV or Excel."
+          ]
+        },
+        {
+          "heading": "Cleanup events",
+          "items": [
+            "Big cleanups can be split into color-coded routes. Pick your own or get one assigned at check-in, and see who is on each. With automatic assignment, friends can share a route once they have all checked in.",
+            "Cleanup event organizers can set route colors, the meetup point, people limits and route leaders, and drag any point while drawing a route.",
+            "Event maps now open full screen. Events with several routes add terrain, street and satellite views, and a check-in area you can show or hide.",
+            "Cleanup event organizers can see who RSVP'd maybe or can't go, and get a heads up when an event time looks off."
+          ]
+        },
+        {
+          "heading": "Maps and logging",
+          "items": [
+            "When logging a cleanup, you can open the location map full screen and move the pin more easily. Cancelling keeps the spot you had picked.",
+            "Tap an activity in the map panels or on a profile to jump to it on the map. The hotspots list now closes when you tap Fly to.",
+            "Fixed overlapping map buttons and panels, and made the stats panel close button easier to see."
+          ]
+        },
+        {
+          "heading": "App",
+          "items": [
+            "New \"What's new\" in your profile menu shows what changed in each release.",
+            "The app header now shows the Frontline logo.",
+            "Fixed blank space left behind after the keyboard closes in the iPhone app."
+          ]
+        }
+      ]
+    },
     {
       "version": "5.0.7",
       "date": "2026-12-05",

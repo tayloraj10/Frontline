@@ -41,6 +41,45 @@ async def get_geo_units_bbox_union(
     return {"bbox": [result.min_lng, result.min_lat, result.max_lng, result.max_lat]}
 
 
+# The area types a team event can be limited to. Small sets only: the whole list is returned.
+_TEAM_AREA_TYPES = {
+    "city",
+    "nyc_borough",
+    "nyc_neighborhood",
+    "philadelphia_neighborhood",
+    "chicago_neighborhood",
+    "la_neighborhood",
+}
+
+
+@router.get("/by-type/{unit_type}")
+async def get_geo_units_by_type(unit_type: str, db: AsyncSession = Depends(get_db)):
+    """Every geo unit of one team area type, with the extent that holds them all."""
+    if unit_type not in _TEAM_AREA_TYPES:
+        raise HTTPException(404, f"Unknown area type {unit_type}")
+
+    units = await db.execute(
+        text("SELECT id, display_name FROM geo_units WHERE unit_type = :unit_type ORDER BY display_name"),
+        {"unit_type": unit_type},
+    )
+    extent = await db.execute(
+        text("""
+            SELECT
+              ST_XMin(ext) AS min_lng,
+              ST_YMin(ext) AS min_lat,
+              ST_XMax(ext) AS max_lng,
+              ST_YMax(ext) AS max_lat
+            FROM (SELECT ST_Extent(geometry::geometry) AS ext FROM geo_units WHERE unit_type = :unit_type) e
+        """),
+        {"unit_type": unit_type},
+    )
+    box = extent.fetchone()
+    return {
+        "units": [{"id": str(u.id), "display_name": u.display_name} for u in units.fetchall()],
+        "bbox": [box.min_lng, box.min_lat, box.max_lng, box.max_lat] if box and box.min_lng is not None else None,
+    }
+
+
 @router.get("/{geo_unit_id}/boundary")
 async def get_geo_unit_boundary(geo_unit_id: str, db: AsyncSession = Depends(get_db)):
     """Simplified GeoJSON boundary for a single geo unit — e.g. to outline the focused

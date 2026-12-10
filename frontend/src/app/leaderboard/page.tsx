@@ -6,6 +6,7 @@ import { formatPoints } from "@/lib/formatPoints";
 import { PageShell, PageHeader } from "@/components/ui/PageShell";
 import LeaderboardViewSwitch from "./LeaderboardViewSwitch";
 import EntityLeaderboardTabs from "./EntityLeaderboardTabs";
+import TeamEventsRow from "@/components/team-events/TeamEventsRow";
 
 interface TrashWarGroup {
   entity_id: string;
@@ -82,14 +83,33 @@ const getTopStreak = unstable_cache(
   { revalidate: REVALIDATE_SECONDS }
 );
 
+const getTeamEvents = unstable_cache(
+  async () => {
+    const { data } = await createPublicClient()
+      .schema("public")
+      .from("team_events")
+      .select("id, title, status, starts_at, ends_at")
+      .in("status", ["active", "completed"]);
+    return data ?? [];
+  },
+  ["leaderboard-team-events"],
+  { revalidate: REVALIDATE_SECONDS }
+);
+
 export default async function GlobalLeaderboardPage() {
   const fastapiUrl = process.env.NEXT_PUBLIC_FASTAPI_URL ?? "http://localhost:8000";
 
-  const [trashWarStats, topStreak] = await Promise.all([getTrashWarStats(fastapiUrl), getTopStreak(fastapiUrl)]);
+  const [trashWarStats, topStreak, teamEvents] = await Promise.all([
+    getTrashWarStats(fastapiUrl),
+    getTopStreak(fastapiUrl),
+    getTeamEvents(),
+  ]);
 
   return (
     <PageShell>
       <PageHeader eyebrow="Leaderboard" title="Who's cleaning the most" subtitle="Trash War's pulse, plus points across every campaign." />
+
+      <TeamEventsRow events={teamEvents} />
 
       {topStreak && (
         <div className="mb-6 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[20px] bg-zinc-900 px-4 py-2.5">

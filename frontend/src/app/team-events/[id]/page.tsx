@@ -1,6 +1,8 @@
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { getTeamEvent } from "@/lib/teamEvents";
+import { PageShell } from "@/components/ui/PageShell";
+import BackButton from "@/components/ui/BackButton";
 import TeamEventPageClient from "./TeamEventPageClient";
 
 interface Props {
@@ -35,7 +37,10 @@ export default async function TeamEventPage({ params }: Props) {
   }
 
   return (
-    <main className="max-w-lg mx-auto px-4 sm:px-6 py-10 w-full">
+    <PageShell width="narrow">
+      <div className="mb-2">
+        <BackButton href="/team-events" label="Team events" />
+      </div>
       <TeamEventPageClient
         initialEvent={event}
         userId={user?.id ?? null}
@@ -43,6 +48,6 @@ export default async function TeamEventPage({ params }: Props) {
         initialViewerRepresentingGroupId={viewerRepresentingGroupId}
         isSiteAdmin={isSiteAdmin}
       />
-    </main>
+    </PageShell>
   );
 }

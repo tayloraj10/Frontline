@@ -4,6 +4,7 @@ import { useEffect, useRef } from "react";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { newGeolocateControl } from "./sponsorMapControls";
+import { useTeamAreaLayers } from "./TeamAreas";
 
 const MAPTILER_KEY = process.env.NEXT_PUBLIC_MAPTILER_KEY;
 
@@ -21,6 +22,7 @@ export default function MiniMapPreview({
   radiusM,
   area,
   locate = false,
+  you,
 }: {
   lat: number;
   lng: number;
@@ -35,13 +37,17 @@ export default function MiniMapPreview({
   area?: GeoJSON.Polygon | null;
   /** Adds the locate button, which drops the viewer's own location dot on the map. */
   locate?: boolean;
+  /** Shows the viewer as a blue dot without moving the view off the pin. Read when the map mounts. */
+  you?: { latitude: number; longitude: number } | null;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const markerRef = useRef<maplibregl.Marker | null>(null);
   const isFirstStyleRender = useRef(true);
   const zoneIdRef = useRef(zoneCampaignId);
-  zoneIdRef.current = zoneCampaignId;
+  useEffect(() => {
+    zoneIdRef.current = zoneCampaignId;
+  }, [zoneCampaignId]);
 
   // style.load fires again after setStyle, so the overlay is re-added on map style changes
   const addZones = (m: maplibregl.Map) => {
@@ -108,6 +114,12 @@ export default function MiniMapPreview({
     });
     if (interactive) m.addControl(new maplibregl.NavigationControl(), "top-right");
     if (interactive && locate) m.addControl(newGeolocateControl(), "top-right");
+    if (you) {
+      const dot = document.createElement("div");
+      dot.className = "h-4 w-4 rounded-full border-2 border-white bg-blue-500 shadow-lg";
+      new maplibregl.Marker({ element: dot }).setLngLat([you.longitude, you.latitude]).addTo(m);
+    }
+    // Added after the dot so the pin sits on top of it.
     const marker = new maplibregl.Marker({ color: "#22c55e" })
       .setLngLat([lng, lat])
       .addTo(m);
@@ -121,6 +133,8 @@ export default function MiniMapPreview({
       markerRef.current = null;
     };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useTeamAreaLayers(mapRef);
 
   useEffect(() => {
     if (!mapRef.current || !markerRef.current) return;

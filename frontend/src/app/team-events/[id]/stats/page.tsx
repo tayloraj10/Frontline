@@ -1,12 +1,14 @@
 import { notFound } from "next/navigation";
-import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import { getTeamEvent, getTeamEventStats } from "@/lib/teamEvents";
+import { PageHeader, PageShell, Section } from "@/components/ui/PageShell";
+import BackButton from "@/components/ui/BackButton";
 import StatsClient from "./StatsClient";
 import EventLeaderboardSection from "./EventLeaderboardSection";
 import EventGeoSection from "./EventGeoSection";
 import EventStatsSection from "./EventStatsSection";
 import EventShareExportSection from "./EventShareExportSection";
+import EventPhotoGallery from "./EventPhotoGallery";
 
 interface Props {
   params: Promise<{ id: string }>;
@@ -26,31 +28,36 @@ export default async function TeamEventStatsPage({ params }: Props) {
   const stats = await getTeamEventStats(id).catch(() => []);
 
   return (
-    <main className="max-w-lg mx-auto px-4 sm:px-6 py-10 w-full space-y-6">
+    <PageShell width="narrow" className="space-y-8">
       <div>
-        <Link href={`/team-events/${id}`} className="text-xs font-medium text-sky-400 hover:text-sky-300">
-          ← Back to event
-        </Link>
-        <div className="mt-2">
-          <h1 className="font-display font-extrabold text-2xl text-zinc-100 leading-tight">{event.title} Stats</h1>
+        <div className="mb-2">
+          <BackButton href={`/team-events/${id}`} label="Back to event" />
         </div>
+        <PageHeader eyebrow="Stats" title={event.title} />
       </div>
 
-      <div>
-        <h2 className="text-sm font-bold text-zinc-200 uppercase tracking-wider mb-3">Event stats</h2>
+      <Section title="Team scoreboard" className="mb-0">
+        <StatsClient
+          teamEventId={id}
+          initialStats={stats}
+          logos={Object.fromEntries(event.teams.map((t) => [t.id, t.logo_url]))}
+        />
+      </Section>
+
+      <Section title="Event totals" className="mb-0">
         <EventStatsSection teamEventId={id} />
-      </div>
+      </Section>
 
-      <div>
-        <h2 className="text-sm font-bold text-zinc-200 uppercase tracking-wider mb-3">Team scoreboard</h2>
-        <StatsClient teamEventId={id} initialStats={stats} />
-      </div>
+      <EventPhotoGallery
+        teamEventId={id}
+        teams={event.teams.map((t) => ({ id: t.id, name: t.name }))}
+        userId={user?.id ?? null}
+      />
 
       <EventLeaderboardSection teamEventId={id} />
       <EventGeoSection teamEventId={id} />
 
-      <div>
-        <h2 className="text-sm font-bold text-zinc-200 uppercase tracking-wider mb-3">Share &amp; export</h2>
+      <Section title="Share" className="mb-0">
         <EventShareExportSection
           teamEventId={id}
           eventTitle={event.title}
@@ -58,7 +65,7 @@ export default async function TeamEventStatsPage({ params }: Props) {
           teams={event.teams.map((t) => ({ id: t.id, name: t.name, color: t.color, logo_url: t.logo_url }))}
           userId={user?.id ?? null}
         />
-      </div>
-    </main>
+      </Section>
+    </PageShell>
   );
 }

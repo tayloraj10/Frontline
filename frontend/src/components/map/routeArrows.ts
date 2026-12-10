@@ -34,6 +34,27 @@ type RouteArrowOptions = {
   startColor?: string;
 };
 
+/** Arrow, halo, glow and comet-wash tints for a route drawn in its own #rrggbb color. */
+export function routeColorShades(color: string) {
+  return {
+    textColor: mix(color, "#000000", 0.55),
+    haloColor: mix(color, "#ffffff", 0.9),
+    glowColor: mix(color, "#ffffff", 0.25),
+    lightRgb: rgb(mix(color, "#ffffff", 0.55)).join(","),
+  };
+}
+
+function rgb(hex: string): number[] {
+  return [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+}
+
+/** `amount` of `other` blended into `color`, both #rrggbb. */
+function mix(color: string, other: string, amount: number): string {
+  const target = rgb(other);
+  const channels = rgb(color).map((v, i) => Math.round(v + (target[i] - v) * amount));
+  return `#${channels.map((v) => v.toString(16).padStart(2, "0")).join("")}`;
+}
+
 export function addRouteArrowLayers(m: maplibregl.Map, opts: RouteArrowOptions) {
   const { prefix, source, pastAware } = opts;
   const animate = !reducedMotion();

@@ -1,5 +1,6 @@
 "use client";
 
+import { useFitChips } from "@/lib/useFitChips";
 import InlineTip from "@/components/walkthrough/InlineTip";
 import {
   ACTIVITY_FOCUS_ZOOM,
@@ -34,7 +35,7 @@ import AdultsOnlyBadge from "@/components/partners/AdultsOnlyBadge";
 import BodyPortal from "@/components/ui/BodyPortal";
 import { useSponsoredMapLayer } from "./useSponsoredMapLayer";
 import { useJobPinsLayer } from "./useJobPinsLayer";
-import { addRouteArrowLayers } from "./routeArrows";
+import { addRouteArrowLayers, routeColorShades } from "./routeArrows";
 
 type Campaign = Database["public"]["Tables"]["campaigns"]["Row"];
 type TerritoryClaim = Database["public"]["Tables"]["territory_claims"]["Row"];
@@ -510,6 +511,8 @@ interface Props {
   cleanupEvents?: MapCleanupEvent[];
   /** Compact stats chip rendered in the top-left stack; opens the stats sheet. */
   statsChip?: React.ReactNode;
+  /** Team and group events chip, at the end of the same row as the stats and hotspots chips. */
+  eventsChip?: React.ReactNode;
   onUserLocationChange?: (coords: { latitude: number; longitude: number } | null) => void;
   onUserLocationError?: (code: number) => void;
   onGeolocateTrigger?: (trigger: () => boolean) => void;
@@ -770,6 +773,13 @@ function territoryEventHighlightOpacityExpr(t: LayerToggleState): unknown {
   ];
 }
 
+/** Feature properties that draw a split event's route in its own color. Past events stay grey. */
+function ownColorProps(r: CampaignCleanupRoute, event: MapCleanupEvent | undefined) {
+  if (!r.color || event?.is_past) return {};
+  const { textColor, glowColor } = routeColorShades(r.color);
+  return { color: r.color, arrow_color: textColor, glow_color: glowColor };
+}
+
 function applyLayerVisibility(m: maplibregl.Map, t: LayerToggleState): void {
   if (m.getLayer("territory-fill")) {
     m.setPaintProperty("territory-fill", "fill-opacity", territoryFillOpacityExpr(t) as never);
@@ -842,7 +852,8 @@ function applyLayerVisibility(m: maplibregl.Map, t: LayerToggleState): void {
   setFilter("cleanup-routes-arrows", routeCategoryFilter);
   // The comet layers only draw upcoming/ad-hoc routes (never past events).
   setFilter("cleanup-routes-comet", ["all", ["!", ["get", "is_past"]], routeCategoryFilter]);
-  setFilter("cleanup-routes-comet-glow", ["all", ["!", ["get", "is_past"]], routeCategoryFilter]);
+  // The wash is one light blue gradient for the whole layer, so own-color routes skip it.
+  setFilter("cleanup-routes-comet-glow", ["all", ["!", ["get", "is_past"]], ["!", ["has", "color"]], routeCategoryFilter]);
   // The start ring only exists for group event routes, so it follows that toggle.
   setVis("cleanup-routes-start", t.showGroupRoutes);
 }
@@ -2138,6 +2149,7 @@ export default function CampaignMap({
   partnerBusinesses,
   cleanupEvents,
   statsChip,
+  eventsChip,
   onUserLocationChange,
   onUserLocationError,
   onGeolocateTrigger,
@@ -2222,6 +2234,7 @@ export default function CampaignMap({
     if (focusActivity.kind === "report") setShowReports(true);
     else setShowCleanupDots(true);
   }
+  const chipRowRef = useFitChips();
   const [showHotspots, setShowHotspots] = useState(() => storedToggle("showHotspots"));
   const [showEventRadius, setShowEventRadius] = useState(() => storedToggle("showEventRadius"));
   const [showGroupRoutes, setShowGroupRoutes] = useState(() => storedToggle("showGroupRoutes"));
@@ -3020,6 +3033,7 @@ export default function CampaignMap({
             id: r.id,
             is_event: eventById.has(r.id),
             is_past: eventById.get(r.id)?.is_past ?? false,
+            ...ownColorProps(r, eventById.get(r.id)),
           },
         })),
       });
@@ -3045,7 +3059,11 @@ export default function CampaignMap({
         type: "FeatureCollection",
         features: routes
           .filter((r) => r.buffer)
-          .map((r) => ({ type: "Feature", geometry: r.buffer!, properties: { id: r.id } })),
+          .map((r) => ({
+            type: "Feature",
+            geometry: r.buffer!,
+            properties: { id: r.id, ...ownColorProps(r, eventById.get(r.id)) },
+          })),
       });
     },
     [],
@@ -4430,13 +4448,13 @@ export default function CampaignMap({
       id: "cleanup-routes-buffer-fill",
       type: "fill",
       source: "cleanup-routes-buffer",
-      paint: { "fill-color": "#38bdf8", "fill-opacity": 0.08 },
+      paint: { "fill-color": ["coalesce", ["get", "color"], "#38bdf8"], "fill-opacity": 0.08 },
     });
     m.addLayer({
       id: "cleanup-routes-buffer-line",
       type: "line",
       source: "cleanup-routes-buffer",
-      paint: { "line-color": "#38bdf8", "line-width": 1.5, "line-opacity": 0.65 },
+      paint: { "line-color": ["coalesce", ["get", "color"], "#38bdf8"], "line-width": 1.5, "line-opacity": 0.65 },
     });
     // Solid cyan + white casing (matches the route-picker/detail-page brand color) —
     // deliberately not pink/magenta/dashed, since several basemap styles already render
@@ -4463,8 +4481,9 @@ export default function CampaignMap({
         // different hue (not another blue/cyan shade) so the two categories are
         // tellable apart at a glance. A past event's route greys out, mirroring
         // the point-marker treatment for a past event (is_past never true for
-        // ad-hoc, non-event routes, which don't expire).
-        "line-color": ["case", ["get", "is_past"], "#71717a", ["get", "is_event"], "#0284c7", "#f59e0b"],
+        // ad-hoc, non-event routes, which don't expire). A split event's routes
+        // each use their own color, matching the event page.
+        "line-color": ["case", ["has", "color"], ["get", "color"], ["get", "is_past"], "#71717a", ["get", "is_event"], "#0284c7", "#f59e0b"],
         "line-width": ["interpolate", ["linear"], ["zoom"], 10, 2, 16, 5],
         "line-opacity": ["case", ["get", "is_past"], 0.55, 1],
       },
@@ -4474,9 +4493,9 @@ export default function CampaignMap({
     addRouteArrowLayers(m, {
       source: "cleanup-routes",
       prefix: "cleanup-routes",
-      textColor: ["case", ["get", "is_event"], "#0c4a6e", "#78350f"],
+      textColor: ["case", ["has", "color"], ["get", "arrow_color"], ["get", "is_event"], "#0c4a6e", "#78350f"],
       haloColor: "#ecfeff",
-      glowColor: ["case", ["get", "is_past"], "#71717a", ["get", "is_event"], "#38bdf8", "#fbbf24"],
+      glowColor: ["case", ["has", "color"], ["get", "glow_color"], ["get", "is_past"], "#71717a", ["get", "is_event"], "#38bdf8", "#fbbf24"],
       glowBefore: "cleanup-routes-casing",
       pastAware: true,
       opacity: ["case", ["get", "is_past"], 0.5, 1],
@@ -6161,7 +6180,7 @@ export default function CampaignMap({
 
       {pinPickerActive && (
         <>
-          <div className={`absolute top-14 sm:top-[calc(var(--map-top,0px)+0.75rem)] left-1/2 -translate-x-1/2 z-30 max-w-[calc(100%-1.5rem)] px-5 py-2.5 rounded-3xl text-center text-sm font-semibold shadow-elevation-3 backdrop-blur-md border transition-colors duration-200 ${outOfZoneWarning
+          <div className={`absolute top-14 sm:top-[calc(var(--map-top,0px)+0.75rem)] left-1/2 -translate-x-1/2 z-30 w-max max-w-[calc(100%-1.5rem)] whitespace-pre-line px-5 py-2.5 rounded-3xl text-center text-sm font-semibold shadow-elevation-3 backdrop-blur-md border transition-colors duration-200 ${outOfZoneWarning
             ? "leading-snug bg-red-950/95 text-red-200 border-red-400/50"
             : "bg-zinc-900/95 text-zinc-100 border-emerald-400/40"
             }`}>
@@ -6173,7 +6192,7 @@ export default function CampaignMap({
                   or attach a photo to place it anywhere
                 </>
               )
-              : pinPickerLabel ?? "Drag the pin to your exact cleanup location"}
+              : pinPickerLabel ?? "Tap the map or drag the pin\nto your exact cleanup location"}
           </div>
           <div className="absolute bottom-[calc(var(--bottom-nav-h,0px)+5rem)] left-1/2 -translate-x-1/2 z-30 flex items-center gap-1.5 p-1.5 rounded-full bg-zinc-950/95 backdrop-blur-md border border-zinc-700/60 shadow-elevation-3">
             <button
@@ -6314,27 +6333,34 @@ export default function CampaignMap({
             )}
           </div>
           {geoSearchError && <p className="sm:basis-full text-xs text-red-300 px-3 py-1 rounded-full bg-zinc-950/90 backdrop-blur-md">{geoSearchError}</p>}
-          {(statsChip || activeEvents.length > 0) && (
-            <div className="flex w-full max-w-full flex-nowrap items-center gap-2 sm:w-auto">
+          {(statsChip || eventsChip || activeEvents.length > 0) && (
+            <div ref={chipRowRef} className="flex w-full min-w-0 max-w-full flex-nowrap items-center gap-1.5 sm:gap-2 sm:w-auto data-measuring:*:shrink-0">
               {statsChip}
               {activeEvents.length > 0 && (
                 <button
+                  data-fit
                   onClick={() => setEventsExpanded((e) => !e)}
                   aria-expanded={eventsExpanded}
-                  className={`inline-flex shrink-0 items-center gap-2 h-12 sm:h-14 pl-3 pr-1.5 sm:pr-2 rounded-2xl ${eventsExpanded ? "bg-zinc-800" : "bg-zinc-950/90 hover:bg-zinc-800"} border border-zinc-700 backdrop-blur-md shadow-elevation-3 text-zinc-100 transition-[background-color,transform] duration-150 active:scale-[0.97] touch-manipulation`}
+                  className={`group inline-flex shrink-0 items-center gap-2 h-12 sm:h-14 px-2 data-expanded:pl-3 rounded-2xl ${eventsExpanded ? "bg-zinc-800 border-orange-500" : "bg-zinc-950/90 hover:bg-zinc-800 border-zinc-700"} border backdrop-blur-md shadow-elevation-3 text-zinc-100 transition-[background-color,transform] duration-150 active:scale-[0.97] touch-manipulation`}
                 >
-                  <span className="relative flex h-2.5 w-2.5 shrink-0" aria-hidden="true"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-orange-400/60 motion-reduce:hidden" /><span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-orange-500" /></span>
-                  <span className="flex flex-col items-start leading-none">
-                    <span className="text-[15px] sm:text-xl font-black tracking-tight text-zinc-50">{activeEvents.length}</span>
+                  <span className="relative hidden group-data-expanded:flex h-2.5 w-2.5 shrink-0" aria-hidden="true"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-orange-400/60 motion-reduce:hidden" /><span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-orange-500" /></span>
+                  <span className="flex flex-col items-center group-data-expanded:items-start leading-none">
+                    <span className="flex items-center gap-1.5 text-[15px] sm:text-xl font-black tracking-tight text-zinc-50">
+                      {activeEvents.length}
+                      <svg className={`w-2.5 h-2.5 text-orange-400 transition-transform duration-200 group-data-expanded:hidden ${eventsExpanded ? "rotate-180" : ""}`} viewBox="0 0 12 12" fill="none" aria-hidden="true">
+                        <path d="M2 4l4 4 4-4" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+                      </svg>
+                    </span>
                     <span className="mt-1 text-[8px] sm:text-[10px] font-bold uppercase tracking-[0.08em] sm:tracking-[0.14em] text-orange-400">hotspot{activeEvents.length > 1 ? "s" : ""}</span>
                   </span>
-                  <span className={`grid place-items-center w-6 h-6 sm:w-7 sm:h-7 shrink-0 rounded-full transition-colors ${eventsExpanded ? "bg-orange-500 text-orange-950" : "bg-zinc-800 text-orange-400"}`} aria-hidden="true">
+                  <span className={`hidden group-data-expanded:grid place-items-center w-6 h-6 sm:w-7 sm:h-7 shrink-0 rounded-full transition-colors ${eventsExpanded ? "bg-orange-500 text-orange-950" : "bg-zinc-800 text-orange-400"}`} aria-hidden="true">
                     <svg className={`w-3 h-3 transition-transform duration-200 ${eventsExpanded ? "rotate-180" : ""}`} viewBox="0 0 12 12" fill="none">
                       <path d="M2 4l4 4 4-4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
                     </svg>
                   </span>
                 </button>
               )}
+              {eventsChip}
             </div>
           )}
           {activeEvents.length > 0 && eventsExpanded && (

@@ -1,8 +1,19 @@
 "use client";
 
+import { Select } from "@/components/ui/fields";
 import FlowGuide from "@/components/walkthrough/FlowGuide";
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
+import { BarChart3, ChevronRight, ClipboardCheck, MapPin } from "lucide-react";
+import Button from "@/components/ui/Button";
+import { Section } from "@/components/ui/PageShell";
+import EventDates from "@/components/team-events/EventDates";
+import EventStatusBadge from "@/components/team-events/EventStatusBadge";
+import EventDescription from "@/components/team-events/EventDescription";
+import TeamAvatar from "@/components/team-events/TeamAvatar";
+import { computeRanks } from "@/lib/ranking";
+import { formatPoints } from "@/lib/formatPoints";
 import {
   getTeamEventScoreboard,
   getMyGroupsForEvent,
@@ -31,19 +42,26 @@ function extractErrorMessage(err: unknown, fallback: string): string {
   return err.message || fallback;
 }
 
-function formatSchedule(start: string, end: string | null): string {
-  const startDate = new Date(start);
-  let text = startDate.toLocaleString(undefined, {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
-  if (end) {
-    text += ` – ${new Date(end).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`;
-  }
-  return text;
+const cardCls = "rounded-[20px] bg-zinc-900 ring-1 ring-inset ring-zinc-800/40";
+const linkBtnCls = `${cardCls} flex min-h-12 flex-1 items-center justify-center gap-2 px-3 text-center text-sm font-semibold text-zinc-100 transition-[background-color,transform] duration-150 hover:bg-zinc-800/70 active:scale-[0.98] touch-manipulation`;
+
+const Lightbox = dynamic(() => import("@/components/Lightbox"), { ssr: false });
+
+function Choice({ selected, onSelect, children }: { selected: boolean; onSelect: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={selected}
+      onClick={onSelect}
+      className={`flex min-h-11 w-full items-center gap-3 rounded-2xl px-3 py-2 text-left text-sm transition-[background-color,transform] duration-150 active:scale-[0.98] touch-manipulation ${
+        selected ? "bg-emerald-400/10 text-zinc-100 ring-1 ring-inset ring-emerald-400/50" : "bg-zinc-800/60 text-zinc-400"
+      }`}
+    >
+      <span className={`h-4 w-4 shrink-0 rounded-full border-2 ${selected ? "border-emerald-400 bg-emerald-400" : "border-zinc-600"}`} />
+      <span className="min-w-0">{children}</span>
+    </button>
+  );
 }
 
 export default function TeamEventPageClient({
@@ -76,6 +94,7 @@ export default function TeamEventPageClient({
   const [groupOptInSaving, setGroupOptInSaving] = useState(false);
   const [territoryMapTeamId, setTerritoryMapTeamId] = useState<string | null>(null);
   const [groupLeavingId, setGroupLeavingId] = useState<string | null>(null);
+  const [enlargedUrl, setEnlargedUrl] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -193,20 +212,65 @@ export default function TeamEventPageClient({
     ? (myGroups ?? []).find((g) => g.group_id === viewerRepresentingGroupId)
     : null;
   const showJoinFlow = canJoin && (!viewerTeamId || changingJoin);
+  const viewerTeam = event.teams.find((t) => t.id === viewerTeamId);
+  const totalValueFor = (teamId: string) => scoreByTeam.get(teamId)?.total_value ?? 0;
+  // Stable sort: tied teams keep the order they were created in.
+  const standings = [...event.teams].sort((a, b) => totalValueFor(b.id) - totalValueFor(a.id));
+  const ranks = computeRanks(standings, (t) => totalValueFor(t.id));
+  const hasScores = standings.some((t) => totalValueFor(t.id) > 0);
+  const representGroup = eligibleRepresentGroups.find((g) => g.group_id === joinAs);
+
+  const joinAsCard = (
+    <div className={`${cardCls} space-y-2 p-4`} role="radiogroup" aria-label="Join as">
+      <p className="font-display text-base font-extrabold tracking-tight text-zinc-100">Join as</p>
+      <Choice selected={joinAs === "self"} onSelect={() => setJoinAs("self")}>
+        Myself, no group
+      </Choice>
+      {eligibleRepresentGroups.map((g) => (
+        <Choice key={g.group_id} selected={joinAs === g.group_id} onSelect={() => setJoinAs(g.group_id)}>
+          Representing {g.group_name} ({teamNameById.get(g.joined_team_id!) ?? g.joined_team_id})
+        </Choice>
+      ))}
+      {representGroup && (
+        <Button className="w-full" onClick={() => handleJoin(representGroup.joined_team_id!)} loading={joiningTeamId !== null}>
+          Join representing {representGroup.group_name}
+        </Button>
+      )}
+      {changingJoin && joinAs === "self" && viewerTeam && (
+        <>
+          <Button className="w-full" onClick={() => handleJoin(viewerTeam.id)} loading={joiningTeamId !== null}>
+            Join as myself on {viewerTeam.name}
+          </Button>
+          <p className="text-center text-xs text-zinc-500">To change teams too, tap Join on a team above.</p>
+        </>
+      )}
+      {changingJoin && (
+        <Button variant="ghost" className="w-full" onClick={() => setChangingJoin(false)}>
+          Cancel
+        </Button>
+      )}
+    </div>
+  );
 
   return (
     <div className="space-y-6">
-      {event.image_url && (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          src={event.image_url}
-          alt=""
-          className="w-full h-40 sm:h-56 object-cover rounded-xl border border-zinc-800"
-        />
-      )}
       <div>
-        <div className="flex items-center gap-2 flex-wrap">
-          <h1 className="font-display font-extrabold text-2xl text-zinc-100 leading-tight break-words">{event.title}</h1>
+        {event.image_url && (
+          <button
+            type="button"
+            onClick={() => setEnlargedUrl(event.image_url)}
+            aria-label="Enlarge event photo"
+            className="mb-4 block w-full cursor-zoom-in touch-manipulation"
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={event.image_url} alt="" className="h-44 w-full rounded-[20px] object-cover sm:h-60" />
+          </button>
+        )}
+        <EventStatusBadge status={event.status} startsAt={event.starts_at} endsAt={event.ends_at} />
+        <div className="mt-2 flex items-start justify-between gap-3">
+          <h1 className="min-w-0 font-display text-3xl font-extrabold leading-tight tracking-tight text-zinc-50 text-balance break-words">
+            {event.title}
+          </h1>
           <FlowGuide
             id="team-events"
             autoOpen
@@ -214,182 +278,182 @@ export default function TeamEventPageClient({
             label="How does this work?"
             roles={[...(canReview ? ["reviewer"] : []), ...(isSiteAdmin ? ["admin"] : [])]}
           />
-          {isCancelled && (
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-red-800/60 bg-red-950/30 px-2.5 py-1 text-xs font-semibold text-red-400">
-              Cancelled
-            </span>
-          )}
         </div>
-        <p className="mt-1.5 text-sm text-zinc-400">{formatSchedule(event.starts_at, event.ends_at)}</p>
-        {event.description && <p className="mt-3 text-sm text-zinc-300 leading-relaxed">{event.description}</p>}
-        <div className="mt-4 flex gap-2">
+        <p className="mt-1.5 text-sm text-zinc-400">
+          <EventDates startsAt={event.starts_at} endsAt={event.ends_at} />
+        </p>
+      </div>
+
+      {event.description && <EventDescription text={event.description} />}
+
+      <div className="flex gap-2">
+        {canReview ? (
+          <Link href={`/team-events/${event.id}/stats`} className={linkBtnCls}>
+            <BarChart3 className="h-5 w-5 shrink-0 text-emerald-400" />
+            Stats and leaderboard
+          </Link>
+        ) : (
           <Link
             href={`/team-events/${event.id}/stats`}
-            className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2.5 text-sm font-medium text-zinc-200 bg-zinc-900 hover:bg-zinc-800 active:bg-zinc-800 active:scale-[0.97] border border-zinc-800 rounded-lg transition-[background-color,transform] duration-150 touch-manipulation"
+            className={`${cardCls} flex flex-1 items-center gap-3 p-3 transition-[background-color,transform] duration-150 hover:bg-zinc-800/70 active:scale-[0.98] touch-manipulation`}
           >
-            📊 Stats
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-emerald-400/10">
+              <BarChart3 className="h-5 w-5 text-emerald-400" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-semibold text-zinc-100">Stats and leaderboard</span>
+              <span className="block text-xs text-zinc-400">Scores, photos and areas cleaned</span>
+            </span>
+            <ChevronRight className="h-5 w-5 shrink-0 text-zinc-500" />
           </Link>
-          {canReview && (
-            <Link
-              href={`/team-events/${event.id}/review`}
-              className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2.5 text-sm font-medium text-zinc-200 bg-zinc-900 hover:bg-zinc-800 active:bg-zinc-800 active:scale-[0.97] border border-zinc-800 rounded-lg transition-[background-color,transform] duration-150 touch-manipulation"
-            >
-              📋 Review
-            </Link>
-          )}
-        </div>
+        )}
+        {canReview && (
+          <Link href={`/team-events/${event.id}/review`} className={linkBtnCls}>
+            <ClipboardCheck className="h-5 w-5 shrink-0 text-emerald-400" />
+            Review submissions
+          </Link>
+        )}
       </div>
 
-      {error && <p className="text-red-400 text-xs">{error}</p>}
+      {error && <p className="text-sm text-red-400">{error}</p>}
 
-      {showJoinFlow && eligibleRepresentGroups.length > 0 && (
-        <div className="rounded-[20px] bg-zinc-900 p-4 space-y-2">
-          <p className="text-xs font-bold text-zinc-500 uppercase tracking-wider">Join as</p>
-          <div className="flex flex-col gap-1.5 text-sm text-zinc-300">
-            <label className="flex items-center gap-2">
-              <input type="radio" checked={joinAs === "self"} onChange={() => setJoinAs("self")} />
-              Myself, no group attribution
-            </label>
-            {eligibleRepresentGroups.map((g) => (
-              <label key={g.group_id} className="flex items-center gap-2">
-                <input type="radio" checked={joinAs === g.group_id} onChange={() => setJoinAs(g.group_id)} />
-                Representing {g.group_name} ({teamNameById.get(g.joined_team_id!) ?? g.joined_team_id})
-              </label>
-            ))}
-          </div>
-        </div>
-      )}
+      {showJoinFlow && !viewerTeamId && eligibleRepresentGroups.length > 0 && joinAsCard}
 
-      <div className="space-y-3">
-        {event.teams.map((team) => {
-          const score = scoreByTeam.get(team.id);
-          const isMyTeam = viewerTeamId === team.id;
-          const pct = score ? Math.round((score.total_value / maxValue) * 100) : 0;
-          const representingSelected = joinAs !== "self";
-          return (
-            <div
-              key={team.id}
-              className={`border rounded-xl p-4 space-y-2 shadow-elevation-1 ${
-                isMyTeam && !changingJoin ? "border-sky-600 bg-sky-950/20" : "border-zinc-800"
-              }`}
-            >
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-sm font-semibold text-zinc-200 flex items-center gap-2">
-                  {team.logo_url ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={team.logo_url}
-                      alt=""
-                      className="w-6 h-6 rounded-full object-cover shrink-0 border border-zinc-700"
-                    />
-                  ) : team.color ? (
-                    <span
-                      className="inline-block w-3 h-3 rounded-full shrink-0"
-                      style={{ backgroundColor: resolveTeamColor(team.color) }}
-                    />
-                  ) : null}
-                  {team.name}
-                  {isMyTeam && !changingJoin && (
-                    <span className="text-[10px] font-semibold text-sky-400 bg-sky-400/10 border border-sky-400/30 rounded px-1.5 py-0.5">
-                      Your team
+      <Section title={hasScores ? "Standings" : "Teams"} className="mb-0">
+        {!hasScores && event.status === "active" && (
+          <p className="-mt-2 mb-3 text-sm text-zinc-400">No points yet. The first cleanup takes the lead.</p>
+        )}
+        <ul className="space-y-3">
+          {standings.map((team, i) => {
+            const score = scoreByTeam.get(team.id);
+            const isMyTeam = viewerTeamId === team.id && !changingJoin;
+            const color = resolveTeamColor(team.color);
+            const pct = ((score?.total_value ?? 0) / maxValue) * 100;
+            const areaLabel =
+              team.geo_display_names.length === 1 && team.geo_display_names[0] === team.name
+                ? "View area"
+                : team.geo_display_names.join(", ");
+            const submissions = score?.submission_count ?? 0;
+            return (
+              <li key={team.id} className={`${cardCls} p-4`} style={isMyTeam ? { boxShadow: `inset 0 0 0 2px ${color}` } : undefined}>
+                <div className="flex items-center gap-3">
+                  {hasScores && (
+                    <span className="w-5 shrink-0 text-center font-display text-lg font-extrabold tabular-nums text-zinc-400">
+                      {ranks[i]}
                     </span>
                   )}
-                </span>
-                <span className="text-sm font-black text-zinc-100">
-                  {(score?.total_value ?? 0).toLocaleString(undefined, { maximumFractionDigits: 0 })} pts
-                </span>
-              </div>
-              {team.geo_display_names.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setTerritoryMapTeamId(team.id)}
-                  className="inline-flex items-center gap-1.5 text-xs font-medium text-sky-300 bg-sky-500/10 hover:bg-sky-500/20 border border-sky-500/30 rounded-full pl-2.5 pr-2 py-1 transition-colors"
-                >
-                  <span>
-                    📍 Assigned area{team.geo_display_names.length > 1 ? "s" : ""}: {team.geo_display_names.join(", ")}
-                  </span>
-                  <span className="text-sky-400/70">→</span>
-                </button>
-              )}
-              <div className="h-2 rounded-full bg-zinc-900 overflow-hidden">
-                <div
-                  className="h-full bg-sky-500 transition-[width] duration-500"
-                  style={{ width: `${pct}%` }}
-                />
-              </div>
-              {showJoinFlow && !representingSelected && (!isMyTeam || changingJoin) && (
-                <button
-                  onClick={() => handleJoin(team.id)}
-                  disabled={joiningTeamId !== null}
-                  className="w-full mt-1 px-3 py-2 text-sm font-medium bg-sky-500 hover:bg-sky-400 active:bg-sky-400 active:scale-[0.97] disabled:opacity-50 text-sky-950 rounded-lg transition-[background-color,transform] duration-150 touch-manipulation"
-                >
-                  {joiningTeamId === team.id ? "Joining…" : isMyTeam ? `Stay on ${team.name}` : `Join ${team.name}`}
-                </button>
-              )}
-            </div>
-          );
-        })}
-      </div>
-
-      {showJoinFlow && joinAs !== "self" && (
-        <button
-          onClick={() => handleJoin(eligibleRepresentGroups.find((g) => g.group_id === joinAs)?.joined_team_id ?? "")}
-          disabled={joiningTeamId !== null}
-          className="w-full px-3 py-2.5 text-sm font-medium bg-sky-500 hover:bg-sky-400 active:scale-[0.97] disabled:opacity-50 text-sky-950 rounded-lg transition-[background-color,transform] duration-150 touch-manipulation"
-        >
-          {joiningTeamId !== null
-            ? "Joining…"
-            : `Join representing ${eligibleRepresentGroups.find((g) => g.group_id === joinAs)?.group_name ?? "group"}`}
-        </button>
-      )}
+                  {team.logo_url ? (
+                    <button
+                      type="button"
+                      onClick={() => setEnlargedUrl(team.logo_url)}
+                      aria-label={`Enlarge ${team.name}'s logo`}
+                      className="shrink-0 cursor-zoom-in rounded-full touch-manipulation"
+                    >
+                      <TeamAvatar name={team.name} color={team.color} logoUrl={team.logo_url} />
+                    </button>
+                  ) : (
+                    <TeamAvatar name={team.name} color={team.color} />
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <p className="font-semibold text-zinc-100 break-words">{team.name}</p>
+                    <p className="text-xs text-zinc-500">
+                      {isMyTeam && <span className="font-semibold text-emerald-400">Your team · </span>}
+                      {submissions} {submissions === 1 ? "submission" : "submissions"}
+                    </p>
+                  </div>
+                  <div className="shrink-0 text-right">
+                    <p className="font-display text-xl font-extrabold leading-tight tabular-nums text-zinc-50">
+                      {formatPoints(score?.total_value ?? 0)}
+                    </p>
+                    <p className="text-[11px] uppercase tracking-wider text-zinc-500">pts</p>
+                  </div>
+                </div>
+                <div className="mt-3 h-2 overflow-hidden rounded-full bg-zinc-800">
+                  <div className="h-full rounded-full transition-[width] duration-500" style={{ width: `${pct}%`, backgroundColor: color }} />
+                </div>
+                <div className="flex items-center justify-between gap-3">
+                  {team.geo_display_names.length > 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => setTerritoryMapTeamId(team.id)}
+                      aria-label={`Show ${team.name}'s area on the map`}
+                      className="-mb-2 mt-1 inline-flex min-h-11 min-w-0 items-center gap-1.5 text-left text-xs font-medium text-zinc-400 hover:text-zinc-100 touch-manipulation"
+                    >
+                      <MapPin className="h-3.5 w-3.5 shrink-0" />
+                      <span className="truncate">{areaLabel}</span>
+                    </button>
+                  ) : (
+                    <span />
+                  )}
+                  {showJoinFlow && joinAs === "self" && (
+                    <Button
+                      variant="secondary"
+                      className="mt-3 shrink-0"
+                      onClick={() => handleJoin(team.id)}
+                      disabled={joiningTeamId !== null}
+                      loading={joiningTeamId === team.id}
+                      aria-label={`${viewerTeamId === team.id ? "Stay on" : "Join"} ${team.name}`}
+                    >
+                      {viewerTeamId === team.id ? "Stay" : "Join"}
+                    </Button>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      </Section>
 
       {!userId && !isCancelled && (
         <Link
           href={`/login?next=/team-events/${event.id}`}
-          className="block text-center px-4 py-2.5 bg-sky-500 hover:bg-sky-400 active:bg-sky-400 active:scale-[0.97] text-sky-950 text-sm font-semibold rounded-lg transition-[background-color,transform] duration-150 touch-manipulation"
+          className="flex min-h-12 items-center justify-center rounded-2xl bg-emerald-400 px-5 text-sm font-bold text-emerald-950 transition-[background-color,transform] duration-150 hover:bg-emerald-300 active:scale-[0.97] touch-manipulation"
         >
           Log in to join a team
         </Link>
       )}
 
       {userId && viewerTeamId && !isCancelled && !changingJoin && (
-        <div className="rounded-[20px] bg-zinc-900 p-4 text-center space-y-1.5">
-          <p className="text-sm font-semibold text-zinc-200">
-            You&apos;re in{currentRepresentingGroup ? `, representing ${currentRepresentingGroup.group_name}` : " as yourself"}!
-          </p>
+        <div className={`${cardCls} space-y-3 p-4`}>
+          <div className="flex items-center gap-3">
+            {viewerTeam && <TeamAvatar name={viewerTeam.name} color={viewerTeam.color} logoUrl={viewerTeam.logo_url} />}
+            <p className="min-w-0 font-display text-base font-extrabold tracking-tight text-zinc-100">
+              You&apos;re on {viewerTeam?.name ?? "a team"}
+              {currentRepresentingGroup ? `, representing ${currentRepresentingGroup.group_name}` : ""}
+            </p>
+          </div>
           {event.status === "active" && (
-            <p className="text-xs text-zinc-500 max-w-xs mx-auto">
+            <p className="text-sm text-zinc-400">
               {event.submission_mode === "manual_opt_in"
-                ? "Log a cleanup as usual and check the box to attribute it to this event."
-                : "Cleanups you log while this event is active will count toward your team automatically."}
+                ? "Log a cleanup as usual and check the box to count it for this event."
+                : "Cleanups you log while this event is live count for your team automatically."}
             </p>
           )}
-          <div className="flex items-center justify-center gap-2">
-            {canJoin && (eligibleRepresentGroups.length > 0 || currentRepresentingGroup) && (
-              <button
+          <div className="flex flex-wrap gap-2">
+            {canJoin && (currentRepresentingGroup || eligibleRepresentGroups.length > 0) && (
+              <Button
+                variant="secondary"
                 onClick={() => {
-                  setJoinAs(currentRepresentingGroup ? currentRepresentingGroup.group_id : "self");
+                  // Preselect where they are switching to, not where they already are.
+                  setJoinAs(currentRepresentingGroup ? "self" : eligibleRepresentGroups[0].group_id);
                   setChangingJoin(true);
                 }}
-                className="px-3 py-2 text-xs font-medium text-sky-400 border border-sky-900/50 bg-sky-950/20 hover:bg-sky-950/40 active:bg-sky-950/40 active:scale-[0.97] rounded-lg transition-[background-color,transform] duration-150 touch-manipulation"
               >
                 {currentRepresentingGroup ? "Switch to myself" : "Switch to a group"}
-              </button>
+              </Button>
             )}
-            <button
-              onClick={handleLeave}
-              disabled={leaving}
-              className="px-3 py-2 text-xs font-medium text-red-400 border border-red-900/50 bg-red-950/20 hover:bg-red-950/40 active:bg-red-950/40 active:scale-[0.97] disabled:opacity-50 rounded-lg transition-[background-color,transform] duration-150 touch-manipulation"
-            >
-              {leaving ? "Leaving…" : "Leave this event"}
-            </button>
+            <Button variant="ghost" onClick={handleLeave} loading={leaving}>
+              Leave event
+            </Button>
           </div>
         </div>
       )}
 
+      {changingJoin && joinAsCard}
+
       {userId && myGroups && myGroups.length > 0 && (
-        <div className="rounded-[20px] bg-zinc-900 p-4 space-y-3">
-          <p className="text-xs font-bold text-zinc-500 uppercase tracking-wider">Your groups</p>
+        <div className={`${cardCls} space-y-3 p-4`}>
+          <p className="font-display text-base font-extrabold tracking-tight text-zinc-100">Your groups</p>
           {myGroups.map((g) => {
             const gp = groupParticipantByGroupId.get(g.group_id);
             return (
@@ -406,73 +470,53 @@ export default function TeamEventPageClient({
                   )}
                 </div>
                 {g.is_admin && gp && (
-                  <button
-                    onClick={() => handleGroupLeave(g.group_id)}
-                    disabled={groupLeavingId === g.group_id}
-                    className="px-3 py-2 text-xs font-medium text-red-400 border border-red-900/50 bg-red-950/20 hover:bg-red-950/40 active:bg-red-950/40 active:scale-[0.97] disabled:opacity-50 rounded-lg transition-[background-color,transform] duration-150 touch-manipulation"
-                  >
-                    {groupLeavingId === g.group_id ? "Withdrawing…" : "Withdraw group from event"}
-                  </button>
+                  <Button variant="destructive" onClick={() => handleGroupLeave(g.group_id)} loading={groupLeavingId === g.group_id}>
+                    Withdraw group
+                  </Button>
                 )}
                 {g.is_admin && !gp && canJoin && (
                   <div>
                     {groupOptInOpen === g.group_id ? (
-                      <div className="space-y-2 border border-zinc-800 rounded-lg p-3">
-                        <select
+                      <div className="space-y-2">
+                        <Select bare
                           value={groupOptInTeamId}
                           onChange={(e) => setGroupOptInTeamId(e.target.value)}
-                          className="w-full bg-zinc-950 border border-zinc-800 rounded-lg px-2 py-1.5 text-zinc-100 text-xs"
+                          aria-label="Team"
+                          className="min-h-11 w-full rounded-2xl border border-zinc-800 bg-zinc-950 px-3 text-sm text-zinc-100"
                         >
                           <option value="">Choose a team…</option>
                           {event.teams.map((t) => (
                             <option key={t.id} value={t.id}>{t.name}</option>
                           ))}
-                        </select>
-                        <div className="flex gap-3 text-xs text-zinc-400">
-                          <label className="flex items-center gap-1.5">
-                            <input
-                              type="radio"
-                              checked={groupOptInCascade === "cascade_all_members"}
-                              onChange={() => setGroupOptInCascade("cascade_all_members")}
-                            />
-                            All members auto-join
-                          </label>
-                          <label className="flex items-center gap-1.5">
-                            <input
-                              type="radio"
-                              checked={groupOptInCascade === "individual_opt_in"}
-                              onChange={() => setGroupOptInCascade("individual_opt_in")}
-                            />
+                        </Select>
+                        <div className="space-y-2" role="radiogroup" aria-label="How members join">
+                          <Choice selected={groupOptInCascade === "cascade_all_members"} onSelect={() => setGroupOptInCascade("cascade_all_members")}>
+                            All members join automatically
+                          </Choice>
+                          <Choice selected={groupOptInCascade === "individual_opt_in"} onSelect={() => setGroupOptInCascade("individual_opt_in")}>
                             Members opt in themselves
-                          </label>
+                          </Choice>
                         </div>
                         <div className="flex gap-2">
-                          <button
-                            onClick={() => handleGroupOptIn(g.group_id)}
-                            disabled={!groupOptInTeamId || groupOptInSaving}
-                            className="px-3 py-2 text-xs font-medium bg-sky-500 hover:bg-sky-400 active:bg-sky-400 active:scale-[0.97] disabled:opacity-50 text-sky-950 rounded-lg transition-[background-color,transform] duration-150 touch-manipulation"
-                          >
-                            {groupOptInSaving ? "Joining…" : "Confirm"}
-                          </button>
-                          <button
-                            onClick={() => setGroupOptInOpen(null)}
-                            className="px-3 py-2 text-xs font-medium text-zinc-400 border border-zinc-800 hover:bg-zinc-900 active:bg-zinc-900 active:scale-[0.97] rounded-lg transition-[background-color,transform] duration-150 touch-manipulation"
-                          >
+                          <Button onClick={() => handleGroupOptIn(g.group_id)} disabled={!groupOptInTeamId} loading={groupOptInSaving}>
+                            Confirm
+                          </Button>
+                          <Button variant="ghost" onClick={() => setGroupOptInOpen(null)}>
                             Cancel
-                          </button>
+                          </Button>
                         </div>
                       </div>
                     ) : (
-                      <button
+                      <Button
+                        variant="secondary"
                         onClick={() => {
                           setGroupOptInOpen(g.group_id);
                           setGroupOptInTeamId("");
                           setGroupOptInCascade("cascade_all_members");
                         }}
-                        className="px-3 py-2 text-xs font-medium text-sky-400 border border-sky-900/50 bg-sky-950/20 hover:bg-sky-950/40 active:bg-sky-950/40 active:scale-[0.97] rounded-lg transition-[background-color,transform] duration-150 touch-manipulation"
                       >
-                        Opt group into event
-                      </button>
+                        Add group to event
+                      </Button>
                     )}
                   </div>
                 )}
@@ -482,14 +526,10 @@ export default function TeamEventPageClient({
         </div>
       )}
 
-      {changingJoin && (
-        <button
-          onClick={() => setChangingJoin(false)}
-          className="w-full px-3 py-2 text-xs font-medium text-zinc-400 border border-zinc-800 hover:bg-zinc-900 active:bg-zinc-900 active:scale-[0.97] rounded-lg transition-[background-color,transform] duration-150 touch-manipulation"
-        >
-          Cancel change
-        </button>
+      {enlargedUrl && (
+        <Lightbox images={[enlargedUrl]} index={0} onClose={() => setEnlargedUrl(null)} onNavigate={() => {}} upscale />
       )}
+
       {territoryMapTeamId &&
         (() => {
           const mapTeam = event.teams.find((t) => t.id === territoryMapTeamId);

@@ -7,7 +7,7 @@ import type { PlannedRoute } from "@/lib/plannedRoutes";
 import { FullScreenMap, MapExpandButton } from "./FullScreenMap";
 import { cn } from "@/lib/cn";
 import { boxAround, placeLabels } from "./labelPlacement";
-import { addRouteArrowLayers } from "./routeArrows";
+import { addRouteArrowLayers, routeColorShades } from "./routeArrows";
 import {
   circlePolygon,
   MapStyleSwitcher,
@@ -344,26 +344,12 @@ function addRoute(map: maplibregl.Map, r: PlannedRoute, prefix: string) {
   addRouteArrowLayers(map, {
     source: prefix,
     prefix,
-    textColor: mix(r.color, "#000000", 0.55),
-    haloColor: mix(r.color, "#ffffff", 0.9),
-    glowColor: mix(r.color, "#ffffff", 0.25),
+    ...routeColorShades(r.color),
     glowBefore: `${prefix}-casing`,
     startSource: `${prefix}-start-point`,
     startColor: r.color,
-    lightRgb: rgb(mix(r.color, "#ffffff", 0.55)).join(","),
     arrowSpacing: 26,
   });
-}
-
-function rgb(hex: string): number[] {
-  return [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
-}
-
-/** `amount` of `other` blended into `color`, both #rrggbb. */
-function mix(color: string, other: string, amount: number): string {
-  const target = rgb(other);
-  const channels = rgb(color).map((v, i) => Math.round(v + (target[i] - v) * amount));
-  return `#${channels.map((v) => v.toString(16).padStart(2, "0")).join("")}`;
 }
 
 function dot(size: number, fill: string, border: string): HTMLElement {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef, useEffect, useMemo } from "react";
+import { useState, useRef, useEffect, useMemo, useCallback } from "react";
 import { uploadToR2 } from "@/lib/uploadToR2";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -313,6 +313,7 @@ function CampaignsTab({ campaigns, setCampaigns }: {
   };
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     checkRecomputePending();
   }, []);
 
@@ -666,12 +667,12 @@ function CampaignsTab({ campaigns, setCampaigns }: {
                   {spendableImpact.enabled
                     ? "Contributions/reports on this campaign will start counting toward redeemable balances."
                     : "Contributions/reports on this campaign will stop counting toward redeemable balances."}
-                  {" "}This only changes the rule going forward — no one's balance changes yet. The preview below shows what
-                  would happen the next time you run &ldquo;Recompute all balances&rdquo;; you'll need to run that separately
+                  {" "}This only changes the rule going forward — no one&apos;s balance changes yet. The preview below shows what
+                  would happen the next time you run &ldquo;Recompute all balances&rdquo;; you&apos;ll need to run that separately
                   afterward to actually apply it and notify affected users.
                 </p>
                 {spendableImpact.users.length === 0 ? (
-                  <p className="text-xs text-zinc-600">No users would be affected — everyone's spendable balance already matches what it would be.</p>
+                  <p className="text-xs text-zinc-600">No users would be affected — everyone&apos;s spendable balance already matches what it would be.</p>
                 ) : (
                   <div className="border border-zinc-800 rounded-lg overflow-x-auto shadow-elevation-1">
                     <table className="w-full text-xs">
@@ -1683,10 +1684,10 @@ function CleanupEventWipeTool() {
 
   return (
     <div className="border border-red-900/60 rounded-xl p-5 bg-red-950/10 space-y-3 mt-6 shadow-elevation-2">
-      <p className="text-sm font-semibold text-red-400">Reset a cleanup event's logged data</p>
+      <p className="text-sm font-semibold text-red-400">Reset a cleanup event&apos;s logged data</p>
       <p className="text-xs text-zinc-500 leading-relaxed">
         Use this to undo bad logging on a cleanup event — e.g. an individual log made before
-        "log group total" existed, followed by a group-total run that didn't cover everyone.
+        &ldquo;log group total&rdquo; existed, followed by a group-total run that didn&apos;t cover everyone.
         Wipes all contributions, the zip leader record, and group-log history for the event so
         it can be re-logged from scratch. Does not delete the event itself or its RSVPs.
       </p>
@@ -1931,12 +1932,14 @@ function BusinessAdminsManager({ businessId }: { businessId: string }) {
   };
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     loadAdmins();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [businessId]);
 
   useEffect(() => {
     if (query.trim().length < 2) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setResults([]);
       return;
     }
@@ -2005,7 +2008,7 @@ function BusinessAdminsManager({ businessId }: { businessId: string }) {
     <div className="space-y-2 border-t border-zinc-800 pt-3">
       <p className="text-xs font-semibold text-zinc-400 uppercase tracking-wider">Business admins</p>
       <p className="text-xs text-zinc-600">
-        Users granted access here can log in and manage this business's info and offers from{" "}
+        Users granted access here can log in and manage this business&apos;s info and offers from{" "}
         <span className="font-mono">/partners/dashboard</span>.
       </p>
       {admins === null ? (
@@ -3260,6 +3263,7 @@ function ModerationTab() {
   };
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     fetchQueue();
     fetchHistory();
   }, []);
@@ -3931,11 +3935,13 @@ function SettingsTab({ settings, setSettings }: {
   );
 }
 
-function TeamEventsTab({ campaigns, teamEvents, setTeamEvents, currentUserId }: {
+function TeamEventsTab({ campaigns, teamEvents, setTeamEvents, currentUserId, onDirtyChange, guardLeave }: {
   campaigns: Campaign[];
   teamEvents: TeamEventListItem[];
   setTeamEvents: (e: TeamEventListItem[]) => void;
   currentUserId: string;
+  onDirtyChange: (dirty: boolean) => void;
+  guardLeave: (leave: () => void) => void;
 }) {
   const [showCreate, setShowCreate] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -3973,7 +3979,7 @@ function TeamEventsTab({ campaigns, teamEvents, setTeamEvents, currentUserId }: 
     return (
       <div className="space-y-4">
         <button
-          onClick={closeEvent}
+          onClick={() => guardLeave(closeEvent)}
           className="text-sm font-medium text-zinc-400 hover:text-zinc-200 transition-colors duration-150"
         >
           ← Back to team events
@@ -3982,7 +3988,12 @@ function TeamEventsTab({ campaigns, teamEvents, setTeamEvents, currentUserId }: 
           <p className="text-sm text-red-400 rounded-lg border border-red-900/60 bg-red-950/40 px-3 py-2">{loadError}</p>
         )}
         {editingEvent && (
-          <EditTeamEventView event={editingEvent} requestingUserId={currentUserId} isAdmin={true} />
+          <EditTeamEventView
+            event={editingEvent}
+            requestingUserId={currentUserId}
+            isAdmin={true}
+            onDirtyChange={onDirtyChange}
+          />
         )}
         {!editingEvent && !loadError && (
           <p className="text-sm text-zinc-500">Loading…</p>
@@ -4082,11 +4093,24 @@ export default function AdminPanel({
   const [tab, setTabState] = useState<Tab>(
     tabParam && (TAB_VALUES as readonly string[]).includes(tabParam) ? (tabParam as Tab) : "campaigns"
   );
+  // Set by a tab that holds edits behind a save bar; leaving it then asks first.
+  const unsavedRef = useRef(false);
+  const [pendingLeave, setPendingLeave] = useState<{ run: () => void } | null>(null);
+  const setUnsaved = useCallback((dirty: boolean) => {
+    unsavedRef.current = dirty;
+  }, []);
+  const guardLeave = (run: () => void) => {
+    if (unsavedRef.current) setPendingLeave({ run });
+    else run();
+  };
   const setTab = (t: Tab) => {
-    setTabState(t);
-    const params = new URLSearchParams(searchParams.toString());
-    params.set("tab", t);
-    router.replace(`?${params.toString()}`, { scroll: false });
+    if (t === tab) return;
+    guardLeave(() => {
+      setTabState(t);
+      const params = new URLSearchParams(searchParams.toString());
+      params.set("tab", t);
+      router.replace(`?${params.toString()}`, { scroll: false });
+    });
   };
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const mobileMoreRef = useRef<HTMLDivElement>(null);
@@ -4258,8 +4282,28 @@ export default function AdminPanel({
       )}
       {tab === "groups" && <GroupsTab groups={groups} setGroups={setGroups} currentUserId={currentUserId} />}
       {tab === "team_events" && (
-        <TeamEventsTab campaigns={activeCampaigns} teamEvents={teamEvents} setTeamEvents={setTeamEvents} currentUserId={currentUserId} />
+        <TeamEventsTab
+          campaigns={activeCampaigns}
+          teamEvents={teamEvents}
+          setTeamEvents={setTeamEvents}
+          currentUserId={currentUserId}
+          onDirtyChange={setUnsaved}
+          guardLeave={guardLeave}
+        />
       )}
+      <ConfirmModal
+        open={!!pendingLeave}
+        title="Discard unsaved changes?"
+        message="Leaving now drops the changes you have not saved."
+        confirmLabel="Discard"
+        cancelLabel="Keep editing"
+        onConfirm={() => {
+          unsavedRef.current = false;
+          pendingLeave?.run();
+          setPendingLeave(null);
+        }}
+        onCancel={() => setPendingLeave(null)}
+      />
       {tab === "leaderboard" && <LeaderboardTab campaigns={activeCampaigns} />}
       {tab === "moderation" && <ModerationTab />}
       {tab === "admins" && (

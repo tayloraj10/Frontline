@@ -19,7 +19,8 @@ import type { SelectedArea } from "@/app/admin/EventAreaMapPicker";
 import { createClient } from "@/lib/supabase/client";
 import type { Database } from "@/types/database";
 import { listCampaignCleanupRoutes, type CampaignCleanupRoute, type RouteLineString } from "@/lib/cleanupRoutes";
-import { listTeamEvents, getTeamEvent, type TeamEventDetail } from "@/lib/teamEvents";
+import { listTeamEvents, getTeamEvent, teamEventPhase, TEAM_EVENT_PREVIEW_DAYS, type TeamEventDetail } from "@/lib/teamEvents";
+import EventsChip, { type FeaturedTeamEvent } from "@/components/map/EventsChip";
 import { useGameSettings } from "@/lib/gameSettings";
 import { formatPoints } from "@/lib/formatPoints";
 import {
@@ -46,6 +47,11 @@ const SHOW_ADMIN_GEAR = false;
 
 function displayStatValue(n: number): string {
   return n.toLocaleString();
+}
+
+/** Condensed chip stat: shortens from 10,000 up so the map chip row stays on screen. */
+function compactStatValue(n: number): string {
+  return n < 10_000 ? displayStatValue(n) : n.toLocaleString("en-US", { notation: "compact", maximumFractionDigits: 1 });
 }
 
 function StatBarItem({
@@ -80,9 +86,12 @@ export function CampaignStatBar({
   initialLargeBags,
   initialPounds,
   variant = "bar",
+  alwaysExpanded,
   onChipClick,
 }: {
   variant?: "bar" | "chip";
+  /** For a chip that is not in a row sized by useFitChips. */
+  alwaysExpanded?: boolean;
   onChipClick?: () => void;
   campaignId: string;
   campaignType: string | null;
@@ -166,15 +175,15 @@ export function CampaignStatBar({
   const totalBagCount = smallBags + largeBags;
 
   if (variant === "chip") {
-    const stats: [string, string][] =
-      campaignType === "collage" ? [[displayStatValue(contributionCount), "photos"]]
-      : campaignType === "choropleth" ? [[displayStatValue(totalBags), "registrations"], [String(tractsCount), "states"]]
-      : campaignType === "heatmap" ? [[displayStatValue(contributionCount), "unfollows"]]
-      : campaignType === "hex_bloom" ? [[displayStatValue(totalBags), "bloom"], [String(tractsCount), "hexes"]]
+    const stats: [number, string][] =
+      campaignType === "collage" ? [[contributionCount, "photos"]]
+      : campaignType === "choropleth" ? [[totalBags, "registrations"], [tractsCount, "states"]]
+      : campaignType === "heatmap" ? [[contributionCount, "unfollows"]]
+      : campaignType === "hex_bloom" ? [[totalBags, "bloom"], [tractsCount, "hexes"]]
       : [
-          [displayStatValue(totalBagCount), "bags"],
-          ...(pounds > 0 ? [[displayStatValue(Math.round(pounds)), "lb"] as [string, string]] : []),
-          [displayStatValue(contributionCount), "cleanups"],
+          [totalBagCount, "bags"],
+          ...(pounds > 0 ? [[Math.round(pounds), "lb"] as [number, string]] : []),
+          [contributionCount, "cleanups"],
         ];
     const tones = [
       { dot: "bg-emerald-400", label: "text-emerald-300" },
@@ -184,20 +193,25 @@ export function CampaignStatBar({
     return (
       <button
         type="button"
+        data-fit
+        data-expanded={alwaysExpanded || undefined}
         onClick={onChipClick}
         aria-label="Open stats"
-        className="group inline-flex shrink-0 items-stretch h-12 sm:h-14 pl-1 pr-2 rounded-2xl bg-zinc-950/95 backdrop-blur-md shadow-elevation-3 border border-zinc-800 hover:border-zinc-600 text-zinc-100 tabular-nums transition-[border-color,transform] duration-150 active:scale-[0.97] touch-manipulation"
+        className="group inline-flex min-w-0 items-stretch overflow-hidden h-12 sm:h-14 sm:shrink-0 px-1 data-expanded:pr-2 rounded-2xl bg-zinc-950/95 backdrop-blur-md shadow-elevation-3 border border-zinc-800 hover:border-zinc-600 text-zinc-100 tabular-nums transition-[border-color,transform] duration-150 active:scale-[0.97] touch-manipulation"
       >
         {stats.map(([value, label], i) => (
-          <span key={label} className={`flex flex-col items-center justify-center px-2 sm:px-4 leading-none ${i > 0 ? "border-l border-zinc-800" : ""}`}>
-            <span className="text-[15px] sm:text-xl font-black tracking-tight text-zinc-50">{value}</span>
-            <span className={`mt-1 flex items-center gap-1 text-[8px] sm:text-[10px] font-bold uppercase tracking-[0.08em] sm:tracking-[0.14em] ${tones[i % 3].label}`}>
-              <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${tones[i % 3].dot}`} />
-              {label}
+          <span key={label} className={`flex min-w-0 flex-col items-center justify-center px-1.5 group-data-expanded:px-2.5 sm:group-data-expanded:px-4 leading-none ${i > 0 ? "border-l border-zinc-800" : ""}`}>
+            <span className="text-[15px] sm:text-xl font-black tracking-tight text-zinc-50">
+              <span className="group-data-expanded:hidden">{compactStatValue(value)}</span>
+              <span className="hidden group-data-expanded:inline">{displayStatValue(value)}</span>
+            </span>
+            <span className={`mt-1 flex max-w-full items-center gap-1 text-[8px] sm:text-[10px] font-bold uppercase tracking-[0.08em] sm:tracking-[0.14em] ${tones[i % 3].label}`}>
+              <span aria-hidden="true" className={`hidden group-data-expanded:block h-1.5 w-1.5 rounded-full ${tones[i % 3].dot}`} />
+              <span className="truncate">{label}</span>
             </span>
           </span>
         ))}
-        <span className="my-auto ml-1 grid place-items-center w-6 h-6 sm:w-7 sm:h-7 shrink-0 rounded-full bg-zinc-800 text-emerald-400 transition-colors group-hover:bg-zinc-700" aria-hidden="true">
+        <span className="hidden group-data-expanded:grid my-auto ml-1 place-items-center w-6 h-6 sm:w-7 sm:h-7 shrink-0 rounded-full bg-zinc-800 text-emerald-400 transition-colors group-hover:bg-zinc-700" aria-hidden="true">
           <svg className="w-3 h-3" viewBox="0 0 12 12" fill="none">
             <path d="M4 2l4 4-4 4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
@@ -1300,47 +1314,44 @@ export default function CampaignPageClient({
     return nearbyCleanupEventRaw;
   }, [nearbyCleanupEventRaw, dismissedCleanupEventIds]);
 
-  // Active Team Event for this campaign: listTeamEvents() doesn't return campaign_id, so we
-  // fetch details for the (small set of) active events to find one scoped to this campaign.
-  const [activeTeamEvent, setActiveTeamEvent] = useState<TeamEventDetail | null>(null);
-  const [viewerTeamEventTeamId, setViewerTeamEventTeamId] = useState<string | null>(null);
+  // The campaign's team event to feature: live, or starting soon. listTeamEvents() doesn't return
+  // campaign_id, so details are fetched for that (small) set to find this campaign's. Live beats
+  // upcoming, then an event the viewer has joined, then whichever date comes first.
+  const [teamEvent, setTeamEvent] = useState<FeaturedTeamEvent | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    listTeamEvents()
-      .then((events) => {
-        const active = events.filter((e) => e.status === "active");
-        return Promise.all(active.map((e) => getTeamEvent(e.id).catch(() => null)));
-      })
-      .then((details) => {
-        if (cancelled) return;
-        const match = details.find((d) => d && d.campaign_id === campaign.id) ?? null;
-        setActiveTeamEvent(match ?? null);
-      })
-      .catch(() => {
-        if (!cancelled) setActiveTeamEvent(null);
+    const load = async () => {
+      const previewUntil = Date.now() + TEAM_EVENT_PREVIEW_DAYS * 86_400_000;
+      const events = (await listTeamEvents()).filter((e) => {
+        const phase = teamEventPhase(e);
+        return phase === "live" || (phase === "upcoming" && new Date(e.starts_at).getTime() <= previewUntil);
       });
-    return () => { cancelled = true; };
-  }, [campaign.id]);
+      const details = await Promise.all(events.map((e) => getTeamEvent(e.id).catch(() => null)));
+      const matches = details.filter((d): d is TeamEventDetail => d?.campaign_id === campaign.id);
 
-  useEffect(() => {
-    if (!activeTeamEvent || !userId) {
-      setViewerTeamEventTeamId(null);
-      return;
-    }
-    let cancelled = false;
-    const supabase = createClient();
-    supabase
-      .from("team_event_participants")
-      .select("team_id")
-      .eq("team_event_id", activeTeamEvent.id)
-      .eq("user_id", userId)
-      .maybeSingle()
-      .then(({ data }) => {
-        if (!cancelled) setViewerTeamEventTeamId(data?.team_id ?? null);
-      });
+      const joined = new Map<string, string>();
+      if (userId && matches.length > 0) {
+        const { data } = await createClient()
+          .from("team_event_participants")
+          .select("event_id:team_event_id, team_id")
+          .in("team_event_id", matches.map((m) => m.id))
+          .eq("user_id", userId);
+        for (const row of data ?? []) joined.set(row.event_id, row.team_id);
+      }
+
+      const isLive = (e: TeamEventDetail) => teamEventPhase(e) === "live";
+      const nextDate = (e: TeamEventDetail) => new Date(isLive(e) ? e.ends_at ?? "9999-12-31" : e.starts_at).getTime();
+      const [featured] = matches.sort(
+        (a, b) => Number(isLive(b)) - Number(isLive(a)) || Number(joined.has(b.id)) - Number(joined.has(a.id)) || nextDate(a) - nextDate(b),
+      );
+      if (!cancelled) setTeamEvent(featured ? { event: featured, teamId: joined.get(featured.id) ?? null, total: matches.length } : null);
+    };
+    load().catch(() => {
+      if (!cancelled) setTeamEvent(null);
+    });
     return () => { cancelled = true; };
-  }, [activeTeamEvent, userId]);
+  }, [campaign.id, userId]);
 
   // NYC neighborhoods mosaic overlay: too confusing layered over the zip choropleth for
   // a general audience, so there's no visible toggle for it in the normal UI. Kept
@@ -1586,6 +1597,7 @@ export default function CampaignPageClient({
   const isHexBloom = campaign.campaign_type === "hex_bloom";
   const showEventsChip = activeEventsList.length > 0 && !isHexBloom;
   const statsButtonActive = !openPanel && !pinPickerActive && !areaPickerActive && !routePickerActive;
+  const upcomingGroupEvents = (cleanupEvents ?? []).filter((e) => !e.is_past);
   const bloomTotal = isHexBloom
     ? claims.reduce((s, c) => s + (c.total_value ?? 0), 0)
     : 0;
@@ -1662,6 +1674,11 @@ export default function CampaignPageClient({
               initialLargeBags={bagMetrics.large}
               initialPounds={bagMetrics.pounds}
             />
+          ) : undefined
+        }
+        eventsChip={
+          (teamEvent || upcomingGroupEvents.length > 0) && statsButtonActive ? (
+            <EventsChip teamEvent={teamEvent} groupEvents={upcomingGroupEvents} />
           ) : undefined
         }
       />
@@ -1867,6 +1884,7 @@ export default function CampaignPageClient({
               <div className="z-20 shrink-0">
                 <CampaignStatBar
                   variant="chip"
+                  alwaysExpanded
                   onChipClick={() => togglePanel("stats")}
                   campaignId={campaign.id}
                   campaignType={campaign.campaign_type}
@@ -1954,13 +1972,14 @@ export default function CampaignPageClient({
           }
         }}
         activeTeamEvent={
-          activeTeamEvent
+          // Only a live event can take cleanups; an upcoming one is just announced on the map.
+          teamEvent && teamEventPhase(teamEvent.event) === "live"
             ? {
-                id: activeTeamEvent.id,
-                title: activeTeamEvent.title,
-                submission_mode: activeTeamEvent.submission_mode,
-                requires_photo: activeTeamEvent.requires_photo,
-                teamId: viewerTeamEventTeamId,
+                id: teamEvent.event.id,
+                title: teamEvent.event.title,
+                submission_mode: teamEvent.event.submission_mode,
+                requires_photo: teamEvent.event.requires_photo,
+                teamId: teamEvent.teamId,
               }
             : null
         }

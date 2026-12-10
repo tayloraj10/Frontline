@@ -94,9 +94,9 @@ export default function EventLeaderboardSection({ teamEventId }: { teamEventId: 
           <button
             key={opt.value}
             type="button"
-            className={`touch-manipulation active:scale-[0.97] shrink-0 px-2.5 py-1 text-xs font-semibold rounded-full border transition-colors ${
+            className={`touch-manipulation active:scale-[0.97] shrink-0 min-h-9 px-3 text-xs font-semibold rounded-full border transition-colors ${
               interval === opt.value
-                ? "border-sky-500 text-sky-400 bg-sky-500/10"
+                ? "border-emerald-400/60 text-emerald-400 bg-emerald-400/10"
                 : "border-zinc-800 text-zinc-500"
             }`}
             onClick={() => setInterval(opt.value)}

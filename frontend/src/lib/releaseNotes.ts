@@ -1,12 +1,19 @@
 import data from "@/data/release-notes.json";
 
+export type ReleaseSection = {
+  heading: string;
+  items: string[];
+};
+
 export type Release = {
   /** Version label shown to users. May cover several bumps, e.g. "0.3.4 and 0.3.5". */
   version: string;
   /** ISO date (YYYY-MM-DD) the release went out. */
   date: string;
   title?: string;
-  items: string[];
+  /** A release has either a flat list of items or headed sections. */
+  items?: string[];
+  sections?: ReleaseSection[];
 };
 
 export type ReleaseNotes = {

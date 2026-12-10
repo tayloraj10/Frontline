@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { getTeamEventGeo, type TeamEventGeoEntry } from "@/lib/teamEvents";
 import { resolveTeamColor } from "@/lib/teamColors";
 import { computeRanks } from "@/lib/ranking";
@@ -19,6 +19,14 @@ function StatTile({ label, value }: { label: string; value: string }) {
 
 export default function EventGeoSection({ teamEventId }: { teamEventId: string }) {
   const [entries, setEntries] = useState<TeamEventGeoEntry[] | null>(null);
+  const [focusedId, setFocusedId] = useState<string | null>(null);
+  const mapWrapRef = useRef<HTMLDivElement>(null);
+
+  // Tapping the focused area again goes back to all areas.
+  const toggleFocus = (geoUnitId: string) => {
+    setFocusedId((prev) => (prev === geoUnitId ? null : geoUnitId));
+    mapWrapRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  };
 
   useEffect(() => {
     const controller = new AbortController();
@@ -36,10 +44,7 @@ export default function EventGeoSection({ teamEventId }: { teamEventId: string }
     return (
       <div className="rounded-[20px] bg-zinc-900 p-4 space-y-1">
         <h2 className="text-sm font-bold text-zinc-200 uppercase tracking-wider">Area cleaned</h2>
-        <p className="text-xs text-zinc-600">
-          No teams have an assigned area for this event yet. Assign areas from the event&apos;s admin page to see
-          per-area point breakdowns here.
-        </p>
+        <p className="text-xs text-zinc-500">This event has no assigned team areas.</p>
       </div>
     );
   }
@@ -61,12 +66,21 @@ export default function EventGeoSection({ teamEventId }: { teamEventId: string }
           <StatTile label="teams" value={teamCount.toLocaleString()} />
         </div>
 
-        <EventTerritoryMap entries={entries} />
+        <div ref={mapWrapRef} className="scroll-mt-20">
+          <EventTerritoryMap teamEventId={teamEventId} entries={entries} focusedId={focusedId} />
+        </div>
 
         <ul className="divide-y divide-zinc-800/50 -mx-5">
           {entries.map((e, i) => (
             <li key={`${e.team_id}-${e.geo_unit_id}`}>
-              <div className="px-5 py-3 flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => toggleFocus(e.geo_unit_id)}
+                aria-pressed={focusedId === e.geo_unit_id}
+                className={`w-full text-left px-5 py-3 flex items-center gap-3 transition-colors duration-150 touch-manipulation active:bg-zinc-800 ${
+                  focusedId === e.geo_unit_id ? "bg-zinc-800/70" : "hover:bg-zinc-800/40"
+                }`}
+              >
                 <RankBadge rank={ranks[i]} />
                 <span
                   className="inline-block w-2.5 h-2.5 rounded-full shrink-0"
@@ -86,7 +100,7 @@ export default function EventGeoSection({ teamEventId }: { teamEventId: string }
                     <div className="text-xs text-zinc-600">logs</div>
                   </div>
                 </div>
-              </div>
+              </button>
             </li>
           ))}
         </ul>
