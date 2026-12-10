@@ -80,6 +80,8 @@ export type CampaignCleanupRoute = {
   route: RouteLineString;
   /** One of several planned routes of a split event; entries share the event's id. */
   planned?: boolean;
+  /** The planned route's own color; only sent for planned routes. */
+  color?: string;
   route_photos: RoutePhoto[];
   group_id: string | null;
   group_name: string | null;

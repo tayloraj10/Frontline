@@ -2490,7 +2490,7 @@ async def list_campaign_cleanup_routes(campaign_id: UUID, db: AsyncSession = Dep
     planned_result = await db.execute(
         text("""
             SELECT
-                c.id, ST_AsGeoJSON(pr.route)::json AS route,
+                c.id, pr.color, ST_AsGeoJSON(pr.route)::json AS route,
                 c.group_id, g.name AS group_name, g.image_url AS group_logo_url,
                 ST_AsGeoJSON(ST_Buffer(pr.route, :radius))::json AS buffer
             FROM cleanup_event_planned_routes pr
@@ -2535,6 +2535,7 @@ async def list_campaign_cleanup_routes(campaign_id: UUID, db: AsyncSession = Dep
             "group_logo_url": row.group_logo_url,
             "buffer": row.buffer,
             "planned": True,
+            "color": row.color,
         }
         for row in planned_result.fetchall()
     ]

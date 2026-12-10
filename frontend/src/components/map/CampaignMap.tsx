@@ -34,7 +34,7 @@ import AdultsOnlyBadge from "@/components/partners/AdultsOnlyBadge";
 import BodyPortal from "@/components/ui/BodyPortal";
 import { useSponsoredMapLayer } from "./useSponsoredMapLayer";
 import { useJobPinsLayer } from "./useJobPinsLayer";
-import { addRouteArrowLayers } from "./routeArrows";
+import { addRouteArrowLayers, routeColorShades } from "./routeArrows";
 
 type Campaign = Database["public"]["Tables"]["campaigns"]["Row"];
 type TerritoryClaim = Database["public"]["Tables"]["territory_claims"]["Row"];
@@ -770,6 +770,13 @@ function territoryEventHighlightOpacityExpr(t: LayerToggleState): unknown {
   ];
 }
 
+/** Feature properties that draw a split event's route in its own color. Past events stay grey. */
+function ownColorProps(r: CampaignCleanupRoute, event: MapCleanupEvent | undefined) {
+  if (!r.color || event?.is_past) return {};
+  const { textColor, glowColor } = routeColorShades(r.color);
+  return { color: r.color, arrow_color: textColor, glow_color: glowColor };
+}
+
 function applyLayerVisibility(m: maplibregl.Map, t: LayerToggleState): void {
   if (m.getLayer("territory-fill")) {
     m.setPaintProperty("territory-fill", "fill-opacity", territoryFillOpacityExpr(t) as never);
@@ -842,7 +849,8 @@ function applyLayerVisibility(m: maplibregl.Map, t: LayerToggleState): void {
   setFilter("cleanup-routes-arrows", routeCategoryFilter);
   // The comet layers only draw upcoming/ad-hoc routes (never past events).
   setFilter("cleanup-routes-comet", ["all", ["!", ["get", "is_past"]], routeCategoryFilter]);
-  setFilter("cleanup-routes-comet-glow", ["all", ["!", ["get", "is_past"]], routeCategoryFilter]);
+  // The wash is one light blue gradient for the whole layer, so own-color routes skip it.
+  setFilter("cleanup-routes-comet-glow", ["all", ["!", ["get", "is_past"]], ["!", ["has", "color"]], routeCategoryFilter]);
   // The start ring only exists for group event routes, so it follows that toggle.
   setVis("cleanup-routes-start", t.showGroupRoutes);
 }
@@ -3020,6 +3028,7 @@ export default function CampaignMap({
             id: r.id,
             is_event: eventById.has(r.id),
             is_past: eventById.get(r.id)?.is_past ?? false,
+            ...ownColorProps(r, eventById.get(r.id)),
           },
         })),
       });
@@ -3045,7 +3054,11 @@ export default function CampaignMap({
         type: "FeatureCollection",
         features: routes
           .filter((r) => r.buffer)
-          .map((r) => ({ type: "Feature", geometry: r.buffer!, properties: { id: r.id } })),
+          .map((r) => ({
+            type: "Feature",
+            geometry: r.buffer!,
+            properties: { id: r.id, ...ownColorProps(r, eventById.get(r.id)) },
+          })),
       });
     },
     [],
@@ -4430,13 +4443,13 @@ export default function CampaignMap({
       id: "cleanup-routes-buffer-fill",
       type: "fill",
       source: "cleanup-routes-buffer",
-      paint: { "fill-color": "#38bdf8", "fill-opacity": 0.08 },
+      paint: { "fill-color": ["coalesce", ["get", "color"], "#38bdf8"], "fill-opacity": 0.08 },
     });
     m.addLayer({
       id: "cleanup-routes-buffer-line",
       type: "line",
       source: "cleanup-routes-buffer",
-      paint: { "line-color": "#38bdf8", "line-width": 1.5, "line-opacity": 0.65 },
+      paint: { "line-color": ["coalesce", ["get", "color"], "#38bdf8"], "line-width": 1.5, "line-opacity": 0.65 },
     });
     // Solid cyan + white casing (matches the route-picker/detail-page brand color) —
     // deliberately not pink/magenta/dashed, since several basemap styles already render
@@ -4463,8 +4476,9 @@ export default function CampaignMap({
         // different hue (not another blue/cyan shade) so the two categories are
         // tellable apart at a glance. A past event's route greys out, mirroring
         // the point-marker treatment for a past event (is_past never true for
-        // ad-hoc, non-event routes, which don't expire).
-        "line-color": ["case", ["get", "is_past"], "#71717a", ["get", "is_event"], "#0284c7", "#f59e0b"],
+        // ad-hoc, non-event routes, which don't expire). A split event's routes
+        // each use their own color, matching the event page.
+        "line-color": ["case", ["has", "color"], ["get", "color"], ["get", "is_past"], "#71717a", ["get", "is_event"], "#0284c7", "#f59e0b"],
         "line-width": ["interpolate", ["linear"], ["zoom"], 10, 2, 16, 5],
         "line-opacity": ["case", ["get", "is_past"], 0.55, 1],
       },
@@ -4474,9 +4488,9 @@ export default function CampaignMap({
     addRouteArrowLayers(m, {
       source: "cleanup-routes",
       prefix: "cleanup-routes",
-      textColor: ["case", ["get", "is_event"], "#0c4a6e", "#78350f"],
+      textColor: ["case", ["has", "color"], ["get", "arrow_color"], ["get", "is_event"], "#0c4a6e", "#78350f"],
       haloColor: "#ecfeff",
-      glowColor: ["case", ["get", "is_past"], "#71717a", ["get", "is_event"], "#38bdf8", "#fbbf24"],
+      glowColor: ["case", ["has", "color"], ["get", "glow_color"], ["get", "is_past"], "#71717a", ["get", "is_event"], "#38bdf8", "#fbbf24"],
       glowBefore: "cleanup-routes-casing",
       pastAware: true,
       opacity: ["case", ["get", "is_past"], 0.5, 1],

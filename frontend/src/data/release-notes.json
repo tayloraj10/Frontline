@@ -1,5 +1,6 @@
 {
   "unreleased": [
+    "Cleanup events split into several routes now show each route in its own color on the campaign map.",
     "The team events page now shows what is live, coming up and past, so ended events no longer sit with the current ones.",
     "Setting up team events is easier: one Save button with an unsaved changes warning, assign team areas (now including zip codes) while creating an event, generate a team for each area, and delete teams.",
     "Reviewing team event submissions: the location map now shows each team's area and says whether the submission is inside it.",
