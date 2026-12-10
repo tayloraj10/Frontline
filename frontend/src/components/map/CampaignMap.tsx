@@ -1,5 +1,6 @@
 "use client";
 
+import { useFitChips } from "@/lib/useFitChips";
 import InlineTip from "@/components/walkthrough/InlineTip";
 import {
   ACTIVITY_FOCUS_ZOOM,
@@ -510,6 +511,8 @@ interface Props {
   cleanupEvents?: MapCleanupEvent[];
   /** Compact stats chip rendered in the top-left stack; opens the stats sheet. */
   statsChip?: React.ReactNode;
+  /** Team and group events chip, at the end of the same row as the stats and hotspots chips. */
+  eventsChip?: React.ReactNode;
   onUserLocationChange?: (coords: { latitude: number; longitude: number } | null) => void;
   onUserLocationError?: (code: number) => void;
   onGeolocateTrigger?: (trigger: () => boolean) => void;
@@ -2146,6 +2149,7 @@ export default function CampaignMap({
   partnerBusinesses,
   cleanupEvents,
   statsChip,
+  eventsChip,
   onUserLocationChange,
   onUserLocationError,
   onGeolocateTrigger,
@@ -2230,6 +2234,7 @@ export default function CampaignMap({
     if (focusActivity.kind === "report") setShowReports(true);
     else setShowCleanupDots(true);
   }
+  const chipRowRef = useFitChips();
   const [showHotspots, setShowHotspots] = useState(() => storedToggle("showHotspots"));
   const [showEventRadius, setShowEventRadius] = useState(() => storedToggle("showEventRadius"));
   const [showGroupRoutes, setShowGroupRoutes] = useState(() => storedToggle("showGroupRoutes"));
@@ -6328,27 +6333,34 @@ export default function CampaignMap({
             )}
           </div>
           {geoSearchError && <p className="sm:basis-full text-xs text-red-300 px-3 py-1 rounded-full bg-zinc-950/90 backdrop-blur-md">{geoSearchError}</p>}
-          {(statsChip || activeEvents.length > 0) && (
-            <div className="flex w-full max-w-full flex-nowrap items-center gap-2 sm:w-auto">
+          {(statsChip || eventsChip || activeEvents.length > 0) && (
+            <div ref={chipRowRef} className="flex w-full min-w-0 max-w-full flex-nowrap items-center gap-1.5 sm:gap-2 sm:w-auto data-measuring:*:shrink-0">
               {statsChip}
               {activeEvents.length > 0 && (
                 <button
+                  data-fit
                   onClick={() => setEventsExpanded((e) => !e)}
                   aria-expanded={eventsExpanded}
-                  className={`inline-flex shrink-0 items-center gap-2 h-12 sm:h-14 pl-3 pr-1.5 sm:pr-2 rounded-2xl ${eventsExpanded ? "bg-zinc-800" : "bg-zinc-950/90 hover:bg-zinc-800"} border border-zinc-700 backdrop-blur-md shadow-elevation-3 text-zinc-100 transition-[background-color,transform] duration-150 active:scale-[0.97] touch-manipulation`}
+                  className={`group inline-flex shrink-0 items-center gap-2 h-12 sm:h-14 px-2 data-expanded:pl-3 rounded-2xl ${eventsExpanded ? "bg-zinc-800 border-orange-500" : "bg-zinc-950/90 hover:bg-zinc-800 border-zinc-700"} border backdrop-blur-md shadow-elevation-3 text-zinc-100 transition-[background-color,transform] duration-150 active:scale-[0.97] touch-manipulation`}
                 >
-                  <span className="relative flex h-2.5 w-2.5 shrink-0" aria-hidden="true"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-orange-400/60 motion-reduce:hidden" /><span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-orange-500" /></span>
-                  <span className="flex flex-col items-start leading-none">
-                    <span className="text-[15px] sm:text-xl font-black tracking-tight text-zinc-50">{activeEvents.length}</span>
+                  <span className="relative hidden group-data-expanded:flex h-2.5 w-2.5 shrink-0" aria-hidden="true"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-orange-400/60 motion-reduce:hidden" /><span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-orange-500" /></span>
+                  <span className="flex flex-col items-center group-data-expanded:items-start leading-none">
+                    <span className="flex items-center gap-1.5 text-[15px] sm:text-xl font-black tracking-tight text-zinc-50">
+                      {activeEvents.length}
+                      <svg className={`w-2.5 h-2.5 text-orange-400 transition-transform duration-200 group-data-expanded:hidden ${eventsExpanded ? "rotate-180" : ""}`} viewBox="0 0 12 12" fill="none" aria-hidden="true">
+                        <path d="M2 4l4 4 4-4" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+                      </svg>
+                    </span>
                     <span className="mt-1 text-[8px] sm:text-[10px] font-bold uppercase tracking-[0.08em] sm:tracking-[0.14em] text-orange-400">hotspot{activeEvents.length > 1 ? "s" : ""}</span>
                   </span>
-                  <span className={`grid place-items-center w-6 h-6 sm:w-7 sm:h-7 shrink-0 rounded-full transition-colors ${eventsExpanded ? "bg-orange-500 text-orange-950" : "bg-zinc-800 text-orange-400"}`} aria-hidden="true">
+                  <span className={`hidden group-data-expanded:grid place-items-center w-6 h-6 sm:w-7 sm:h-7 shrink-0 rounded-full transition-colors ${eventsExpanded ? "bg-orange-500 text-orange-950" : "bg-zinc-800 text-orange-400"}`} aria-hidden="true">
                     <svg className={`w-3 h-3 transition-transform duration-200 ${eventsExpanded ? "rotate-180" : ""}`} viewBox="0 0 12 12" fill="none">
                       <path d="M2 4l4 4 4-4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
                     </svg>
                   </span>
                 </button>
               )}
+              {eventsChip}
             </div>
           )}
           {activeEvents.length > 0 && eventsExpanded && (

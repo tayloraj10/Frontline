@@ -46,6 +46,7 @@ interface Props {
   partnerBusinesses?: MapBusiness[];
   cleanupEvents?: MapCleanupEvent[];
   statsChip?: React.ReactNode;
+  eventsChip?: React.ReactNode;
   onUserLocationChange?: (coords: { latitude: number; longitude: number } | null) => void;
   onUserLocationError?: (code: number) => void;
   onGeolocateTrigger?: (trigger: () => boolean) => void;

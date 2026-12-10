@@ -28,6 +28,7 @@ import SponsoredAreaPicker, { useSponsoredAreas } from "@/components/cleanups/Sp
 import Lightbox from "@/components/Lightbox";
 import ExpandableMiniMap from "@/components/map/ExpandableMiniMap";
 import IconButton from "@/components/ui/IconButton";
+import ConfirmModal from "@/components/ui/ConfirmModal";
 import { GuidedStepper, StepperNav, ViewModeToggle, type GuidedStep } from "@/components/ui/GuidedStepper";
 import FlowSheet, { FlowFooter, FlowHidden } from "@/components/ui/FlowSheet";
 import { ChoiceChips } from "@/components/ui/fields";
@@ -761,6 +762,8 @@ function ContributeModal({
   // never be locked into an event they happen to be a member of.
   const joinedTeamEvent = isCleanup && activeTeamEvent?.teamId ? activeTeamEvent : null;
   const [useTeamEvent, setUseTeamEvent] = useState(true);
+  const [confirmLeaveForTeamEvent, setConfirmLeaveForTeamEvent] = useState(false);
+  const router = useRouter();
   useEffect(() => setUseTeamEvent(true), [joinedTeamEvent?.id]);
   const effectiveTeamEventId = joinedTeamEvent && useTeamEvent ? joinedTeamEvent.id : null;
   const isTeamEventMode = Boolean(effectiveTeamEventId);
@@ -1308,6 +1311,30 @@ function ContributeModal({
             </span>
           </label>
         )}
+
+      {isCleanup && activeTeamEvent && !activeTeamEvent.teamId && (
+        <button
+          type="button"
+          onClick={() => (photos.length > 0 ? setConfirmLeaveForTeamEvent(true) : router.push(`/team-events/${activeTeamEvent.id}`))}
+          className="flex min-h-11 w-full items-center gap-2 rounded-2xl bg-zinc-800/50 px-3.5 py-2.5 text-left text-xs text-zinc-400 ring-1 ring-inset ring-zinc-700/50 transition-transform active:scale-[0.98] touch-manipulation"
+        >
+          <span className="min-w-0 flex-1">
+            🏁 <span className="font-semibold text-zinc-100">{activeTeamEvent.title}</span> is on.{" "}
+            <span className="font-semibold text-emerald-400">Join a team</span> to make this count.
+          </span>
+        </button>
+      )}
+      {activeTeamEvent && (
+        <ConfirmModal
+          open={confirmLeaveForTeamEvent}
+          title="Leave this log?"
+          message="Joining a team opens the event page. What you've filled in here will be lost."
+          confirmLabel="Leave"
+          cancelLabel="Stay"
+          onConfirm={() => router.push(`/team-events/${activeTeamEvent.id}`)}
+          onCancel={() => setConfirmLeaveForTeamEvent(false)}
+        />
+      )}
 
       {joinedTeamEvent && (
         <label

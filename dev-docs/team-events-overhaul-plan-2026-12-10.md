@@ -5,8 +5,8 @@ Started 2026-12-09. Branch `team-events-overhaul`, one commit per phase.
 | Phase | What | Status |
 |---|---|---|
 | 1 | UI pass | Done, committed (`fa7d801`) |
-| 2 | Admin setup and editing | Built, awaiting testing (not committed) |
-| 3 | Visibility in the app | Not started |
+| 2 | Admin setup and editing | Done, committed |
+| 3 | Visibility in the app | Built, awaiting testing (not committed) |
 
 Local example event for testing: the NYC borough vs borough "Winter Warriors" event, copied from prod.
 
@@ -66,4 +66,15 @@ Zip codes can be picked by hand (not for auto-generate), with a zip search. They
 
 ## Phase 3: visibility in the app
 
-Show in the app when a team event is on. Today the only entry point is the More section of the bottom nav, which is not enough. Design not discussed yet.
+Show in the app when a team event is on. Before this the only entry point was the More section of the bottom nav.
+
+- 3a. Ways in to team events (a map chip with a standings card was tried and dropped as too intrusive):
+  - Events chip in the same row as the stats and hotspots chips, opening a card that switches between the team event standings and upcoming group events. Each of the three has a condensed and an expanded look; they expand in the order stats, hotspots, events while the row has room (`useFitChips`). To be removed from the map entirely if it does not look good.
+  - A row on the Leaderboard page for the live or next event, otherwise a quiet link to past ones.
+  - Live dot on the More button in the bottom nav.
+- 3b. Log dialog line for people who have not joined a live event.
+- 3c. "Live" in the nav and on the map now checks dates, not only status.
+
+Skipped for now: announcement popup, moving Events out of More into a main tab.
+
+Open: the backend accepts a team event cleanup based on status only, not start and end dates.

@@ -25,7 +25,8 @@ const getHasActiveTeamEvent = unstable_cache(
       .schema("public")
       .from("team_events")
       .select("id", { count: "exact", head: true })
-      .eq("status", "active");
+      .eq("status", "active")
+      .or(`ends_at.is.null,ends_at.gt.${new Date().toISOString()}`);
     return (count ?? 0) > 0;
   },
   ["has-active-team-event"],

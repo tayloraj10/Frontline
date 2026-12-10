@@ -53,7 +53,8 @@ Last updated: 2026-09-13.
 
 ### Team Events
 - Browse team events (`/team-events`), grouped by date into live now, coming up and past, and join a team as yourself or on behalf of a group you admin, and switch between the two.
-- Count a cleanup toward your team when logging it.
+- Ways in: an Events button on the campaign map beside the stats chip that opens a card with the team event standings (live or starting within a week) and the campaign's upcoming group events, hidden when there are neither, a row on the Leaderboard page (the live or next event, otherwise a link to past ones), and Events under More in the bottom nav, with a live dot. All visible to everyone.
+- Count a cleanup toward your team when logging it. If a live event is on and you have not joined, the log dialog says so and links to the event.
 - Event stats page: ranked team scoreboard (expand a team to see its groups and individuals), event totals, top contributors, leaderboards, an area map with a dot for each logged cleanup (tap an area in the list to zoom to it) and a shareable team card.
 - Organizers and admins review submissions: enlarge photos, see the location or route on a map with the team areas and an inside or outside check, edit counts, mark as reviewed, flag with an optional reason only organizers see (stops counting toward scores, reversible) or delete. They can also export all event data (teams, participants, submissions) as CSV or Excel.
 - Public photo gallery of event submissions, filterable by team, with photo reporting for signed-in users.

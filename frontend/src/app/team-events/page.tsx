@@ -1,6 +1,6 @@
 import Link from "next/link";
-import { ChevronRight, Flag } from "lucide-react";
-import { listTeamEvents, type TeamEventListItem } from "@/lib/teamEvents";
+import { ChevronRight, CalendarDays } from "lucide-react";
+import { listTeamEvents, teamEventPhase, type TeamEventListItem } from "@/lib/teamEvents";
 import { EmptyState, PageHeader, PageShell, Section } from "@/components/ui/PageShell";
 import EventDates from "@/components/team-events/EventDates";
 import EventStatusBadge from "@/components/team-events/EventStatusBadge";
@@ -8,17 +8,14 @@ import EventStatusBadge from "@/components/team-events/EventStatusBadge";
 /** Groups by dates, so an event past its end moves to Past without anyone marking it completed.
  * Drafts and cancelled events are left out. */
 function groupEvents(events: TeamEventListItem[]) {
-  const now = Date.now();
   const start = (e: TeamEventListItem) => new Date(e.starts_at).getTime();
   const end = (e: TeamEventListItem) => (e.ends_at ? new Date(e.ends_at).getTime() : Infinity);
-  const hasEnded = (e: TeamEventListItem) => e.status === "completed" || end(e) <= now;
+  const inPhase = (phase: ReturnType<typeof teamEventPhase>) => events.filter((e) => teamEventPhase(e) === phase);
 
-  const open = events.filter((e) => e.status === "active" && !hasEnded(e));
   return {
-    live: open.filter((e) => start(e) <= now).sort((a, b) => end(a) - end(b)),
-    upcoming: open.filter((e) => start(e) > now).sort((a, b) => start(a) - start(b)),
-    past: events
-      .filter((e) => (e.status === "active" || e.status === "completed") && hasEnded(e))
+    live: inPhase("live").sort((a, b) => end(a) - end(b)),
+    upcoming: inPhase("upcoming").sort((a, b) => start(a) - start(b)),
+    past: inPhase("ended")
       .sort((a, b) => (b.ends_at ?? b.starts_at).localeCompare(a.ends_at ?? a.starts_at)),
   };
 }
@@ -79,7 +76,7 @@ function FeaturedEventCard({ event }: { event: TeamEventListItem }) {
         <img src={event.image_url} alt="" className="h-40 w-full object-cover" />
       ) : (
         <div className="flex h-40 w-full items-center justify-center bg-emerald-400/10">
-          <Flag className="h-10 w-10 text-emerald-400" />
+          <CalendarDays className="h-10 w-10 text-emerald-400" />
         </div>
       )}
       <div className="p-4">
@@ -101,7 +98,7 @@ function PastEventRow({ event }: { event: TeamEventListItem }) {
         <img src={event.image_url} alt="" className="h-12 w-12 shrink-0 rounded-2xl object-cover" />
       ) : (
         <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-zinc-800">
-          <Flag className="h-5 w-5 text-zinc-500" />
+          <CalendarDays className="h-5 w-5 text-zinc-500" />
         </div>
       )}
       <div className="min-w-0 flex-1">

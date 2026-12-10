@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
-import { Flag, Trophy, Handshake, Store, Users, Shield, Wrench, MoreHorizontal, type LucideIcon } from "lucide-react";
+import { Flag, Trophy, Handshake, Store, Users, CalendarDays, Wrench, MoreHorizontal, type LucideIcon } from "lucide-react";
 import type { NavLink } from "@/lib/navLinks";
 import { useClickOutside } from "@/hooks/useClickOutside";
 import { cn } from "@/lib/cn";
@@ -18,7 +18,7 @@ const ICONS_BY_HREF: Record<string, LucideIcon> = {
   "/partners": Handshake,
   "/partners/dashboard": Store,
   "/groups": Users,
-  "/team-events": Shield,
+  "/team-events": CalendarDays,
   "/admin": Wrench,
 };
 
@@ -198,7 +198,15 @@ export default function BottomTabBar({ links }: { links: NavLink[] }) {
                   : "border-transparent text-zinc-500 active:bg-zinc-800/60"
               )}
             >
-              <MoreHorizontal className="w-5 h-5" strokeWidth={2.25} />
+              <span className="relative">
+                <MoreHorizontal className="w-5 h-5" strokeWidth={2.25} />
+                {!moreOpen && overflow.some((link) => link.pulse) && (
+                  <span
+                    className="absolute -top-0.5 -right-0.5 w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_2px_rgba(52,211,153,0.6)] animate-pulse"
+                    aria-hidden="true"
+                  />
+                )}
+              </span>
               <span className="tracking-tight">More</span>
             </button>
             <AnimatePresence>

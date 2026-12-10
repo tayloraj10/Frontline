@@ -156,6 +156,21 @@ export type TeamEventSubmission = {
   created_at: string;
 };
 
+/** How many days before the start an event is announced on the map. */
+export const TEAM_EVENT_PREVIEW_DAYS = 7;
+
+/** Where an active event is by its dates, so one past its end stops counting as live
+ * without anyone marking it completed. Null for drafts and cancelled events. */
+export function teamEventPhase(
+  event: Pick<TeamEventListItem, "status" | "starts_at" | "ends_at">,
+  now = Date.now(),
+): "live" | "upcoming" | "ended" | null {
+  if (event.status === "completed") return "ended";
+  if (event.status !== "active") return null;
+  if (event.ends_at && new Date(event.ends_at).getTime() <= now) return "ended";
+  return new Date(event.starts_at).getTime() > now ? "upcoming" : "live";
+}
+
 export async function listTeamEvents(requestingUserId?: string | null): Promise<TeamEventListItem[]> {
   const qs = requestingUserId ? `?requesting_user_id=${requestingUserId}` : "";
   const res = await fetch(`${process.env.NEXT_PUBLIC_FASTAPI_URL}/api/team-events${qs}`, { cache: "no-store" });
