@@ -408,6 +408,21 @@ async def expire_events(db: AsyncSession = Depends(get_db)):
     expired = result.fetchall()
     await db.commit()
 
+    # Recreate hotspots in the same run for areas that still have enough open reports.
+    # Only report_count triggers: the other condition types would refire forever on a timer.
+    triggers = await db.execute(
+        text("""
+            SELECT t.id, t.campaign_id, t.condition_config, t.event_type, t.effect_config
+            FROM event_triggers t
+            JOIN campaigns c ON c.id = t.campaign_id
+            WHERE t.condition_type = 'report_count' AND t.is_active = TRUE AND c.status = 'active'
+        """)
+    )
+    settings = await get_game_settings(db)
+    for trigger in triggers.fetchall():
+        await _check_report_count_trigger(trigger.campaign_id, trigger, db, settings)
+    await db.commit()
+
     return {"expired_count": len(expired), "events": [{"id": str(r[0]), "campaign_id": str(r[1])} for r in expired]}
 
 
@@ -586,7 +601,7 @@ async def _check_report_count_trigger(campaign_id: UUID, trigger, db: AsyncSessi
         text(f"""
             SELECT geo_unit_id, COUNT(*) as report_count
             FROM problem_reports
-            WHERE campaign_id = :campaign_id AND status = 'open'
+            WHERE campaign_id = :campaign_id AND status = 'open' AND geo_unit_id IS NOT NULL
             {geo_filter}
             GROUP BY geo_unit_id
             HAVING COUNT(*) >= :threshold
@@ -611,6 +626,9 @@ async def _check_report_count_trigger(campaign_id: UUID, trigger, db: AsyncSessi
             continue
 
         duration_hours = int(config.get("duration_hours", settings.get("hotspot_event_duration_hours", 72)))
+        # Same wording as a hotspot first created by a report submission.
+        multiplier = (trigger.effect_config or {}).get("multiplier", settings.get("hotspot_multiplier", 1))
+        bonus_text = f"a {multiplier}× score multiplier" if multiplier else "bonus XP"
         await db.execute(
             text("""
                 INSERT INTO campaign_events (campaign_id, trigger_id, geo_unit_id, event_type, title, description, effect_config, ends_at)
@@ -623,7 +641,10 @@ async def _check_report_count_trigger(campaign_id: UUID, trigger, db: AsyncSessi
                 "geo_unit_id": str(row.geo_unit_id),
                 "event_type": trigger.event_type,
                 "title": config.get("title", "Boss Event: Surge Needed!"),
-                "description": config.get("description", "Reports have reached critical mass. Respond now!"),
+                "description": config.get(
+                    "description",
+                    f"Reports have reached critical mass. Clean it up in {duration_hours:g} hours for {bonus_text}!",
+                ),
                 "effect_config": json.dumps(trigger.effect_config) if isinstance(trigger.effect_config, dict) else trigger.effect_config,
                 "duration_hours": duration_hours,
             },
