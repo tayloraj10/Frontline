@@ -78,6 +78,8 @@ export async function getCleanupRoute(cleanupId: string): Promise<CleanupRouteDe
 export type CampaignCleanupRoute = {
   id: string;
   route: RouteLineString;
+  /** One of several planned routes of a split event; entries share the event's id. */
+  planned?: boolean;
   route_photos: RoutePhoto[];
   group_id: string | null;
   group_name: string | null;

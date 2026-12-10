@@ -28,11 +28,17 @@ type RouteArrowOptions = {
   startSource?: string;
   /** Arrow spacing in px along the line (default 42). */
   arrowSpacing?: number;
+  /** "r,g,b" of the comet's wash over the arrows (default light blue). */
+  lightRgb?: string;
+  /** Color of the pulsing start ring (default green). */
+  startColor?: string;
 };
 
 export function addRouteArrowLayers(m: maplibregl.Map, opts: RouteArrowOptions) {
   const { prefix, source, pastAware } = opts;
   const animate = !reducedMotion();
+  const lightRgb = opts.lightRgb ?? COMET_GLOW_RGB;
+  const startColor = opts.startColor ?? "#22c55e";
   const notPast: maplibregl.FilterSpecification = ["!", ["get", "is_past"]];
 
   m.addLayer(
@@ -58,7 +64,7 @@ export function addRouteArrowLayers(m: maplibregl.Map, opts: RouteArrowOptions) 
       source,
       ...(pastAware ? { filter: notPast } : {}),
       layout: { "line-cap": "round", "line-join": "round" },
-      paint: { "line-gradient": cometGradient(-1, COMET_GLOW_RGB), "line-width": width, "line-blur": blur },
+      paint: { "line-gradient": cometGradient(-1, lightRgb), "line-width": width, "line-blur": blur },
     });
     const core = cometLayer(`${prefix}-comet`, ["interpolate", ["linear"], ["zoom"], 10, 2.5, 16, 4.5], 0);
     (core.paint as Record<string, unknown>)["line-gradient"] = cometGradient(-1, COMET_CORE_RGB);
@@ -73,7 +79,7 @@ export function addRouteArrowLayers(m: maplibregl.Map, opts: RouteArrowOptions) 
       ...(pastAware ? { filter: notPast } : {}),
       layout: { "line-cap": "round", "line-join": "round" },
       paint: {
-        "line-gradient": cometGradient(-1, COMET_GLOW_RGB, ARROW_LIGHT_PEAK),
+        "line-gradient": cometGradient(-1, lightRgb, ARROW_LIGHT_PEAK),
         "line-width": ["interpolate", ["linear"], ["zoom"], 10, 8, 16, 14],
         "line-blur": 4,
       },
@@ -114,9 +120,9 @@ export function addRouteArrowLayers(m: maplibregl.Map, opts: RouteArrowOptions) 
       source: opts.startSource,
       paint: {
         "circle-radius": 8,
-        "circle-color": "#22c55e",
+        "circle-color": startColor,
         "circle-opacity": 0,
-        "circle-stroke-color": "#22c55e",
+        "circle-stroke-color": startColor,
         "circle-stroke-width": 2,
         "circle-stroke-opacity": 0,
         "circle-pitch-alignment": "map",
@@ -124,7 +130,7 @@ export function addRouteArrowLayers(m: maplibregl.Map, opts: RouteArrowOptions) 
     });
   }
 
-  if (animate) registerAnimation(m, { prefix, pastAware: !!pastAware, hasStart: !!opts.startSource });
+  if (animate) registerAnimation(m, { prefix, pastAware: !!pastAware, hasStart: !!opts.startSource, lightRgb });
 }
 
 function reducedMotion() {
@@ -166,7 +172,7 @@ function cometGradient(head: number, rgb: string, peak = 0.95): maplibregl.Expre
 
 // --- animation loop ---------------------------------------------------------------
 
-type Registered = { prefix: string; pastAware: boolean; hasStart: boolean };
+type Registered = { prefix: string; pastAware: boolean; hasStart: boolean; lightRgb: string };
 const FRAME_MS = 50; // ~20fps: smooth enough for glow and comet, easy on mobile batteries
 const COMET_CYCLE_S = 11;
 const COMET_RUN = 8 / 11; // fraction of the cycle spent running (8s pass, 3s pause)
@@ -206,7 +212,7 @@ function registerAnimation(m: maplibregl.Map, entry: Registered) {
         };
         set(`${e.prefix}-glow`, "line-opacity", glowOpacity(0.2 + 0.35 * breath, e.pastAware));
         if (updateComet) {
-          set(`${e.prefix}-comet-glow`, "line-gradient", cometGradient(head, COMET_GLOW_RGB, ARROW_LIGHT_PEAK));
+          set(`${e.prefix}-comet-glow`, "line-gradient", cometGradient(head, e.lightRgb, ARROW_LIGHT_PEAK));
           set(`${e.prefix}-comet`, "line-gradient", cometGradient(head, COMET_CORE_RGB));
         }
         if (e.hasStart) {

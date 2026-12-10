@@ -20,6 +20,7 @@ from app.services.event_permissions import (
     can_manage_event as _can_manage_event,
 )
 from app.services.game_settings import get_game_settings
+from app.services import planned_routes as planned
 from app.services import sponsored_cleanups
 from app.services import stripe_mode
 from app.services.beta_agreement import AGE_MESSAGE, needs_age_confirmation
@@ -375,10 +376,17 @@ async def _close_nearby_reports(
             FROM (SELECT location, route FROM cleanups WHERE id = :cleanup_id) ev
             WHERE pr.campaign_id = :campaign_id
               AND pr.status = 'open'
-              AND ST_DWithin(
-                  pr.location,
-                  COALESCE(ev.route, ev.location),
-                  CAST(:threshold AS double precision)
+              AND (
+                  ST_DWithin(
+                      pr.location,
+                      COALESCE(ev.route, ev.location),
+                      CAST(:threshold AS double precision)
+                  )
+                  OR EXISTS (
+                      SELECT 1 FROM cleanup_event_planned_routes leg
+                      WHERE leg.cleanup_id = :cleanup_id
+                        AND ST_DWithin(pr.location, leg.route, CAST(:threshold AS double precision))
+                  )
               )
             RETURNING pr.id, pr.geo_unit_id
         """),
@@ -618,7 +626,7 @@ async def get_cleanup_event(cleanup_id: UUID, viewer_user_id: UUID | None = None
                    ST_Y(c.location::geometry) AS latitude, ST_X(c.location::geometry) AS longitude,
                    ST_AsGeoJSON(c.route)::json AS route,
                    ST_AsGeoJSON(ST_Buffer(c.route::geography, :radius))::json AS route_buffer,
-                   c.route_photos,
+                   c.route_photos, c.route_assignment_mode,
                    g.id AS group_id, g.name AS group_name, g.slug AS group_slug, g.image_url AS group_logo_url,
                    COALESCE(cohosts.cohost_groups, '[]'::json) AS cohost_groups
             FROM cleanups c
@@ -736,6 +744,12 @@ async def get_cleanup_event(cleanup_id: UUID, viewer_user_id: UUID | None = None
     late_cutoff = (row.scheduled_end or row.scheduled_start) + timedelta(hours=late_submission_hours) \
         if (row.scheduled_end or row.scheduled_start) else None
 
+    planned_route_list = await planned.describe_planned_routes(
+        db, cleanup_id, settings.get("cleanup_event_proximity_meters", 150.0)
+    )
+    route_by_user = await planned.assignments_by_user(db, cleanup_id) if planned_route_list else {}
+    locked_users = await planned.locked_user_ids(db, cleanup_id) if planned_route_list else set()
+
     viewer_rsvp = None
     rsvps = []
     for r in rsvp_result.fetchall():
@@ -752,6 +766,8 @@ async def get_cleanup_event(cleanup_id: UUID, viewer_user_id: UUID | None = None
             "status": r.status,
             "checked_in_at": r.checked_in_at.isoformat() if r.checked_in_at else None,
             "is_organizer": r.is_organizer,
+            "planned_route_id": route_by_user.get(str(r.user_id)),
+            "route_locked": str(r.user_id) in locked_users,
             "small_bags": user_bags["small_bags"],
             "large_bags": user_bags["large_bags"],
             "pounds": user_bags["pounds"],
@@ -949,6 +965,8 @@ async def get_cleanup_event(cleanup_id: UUID, viewer_user_id: UUID | None = None
         "route": row.route,
         "route_buffer": row.route_buffer,
         "route_photos": row.route_photos or [],
+        "planned_routes": planned_route_list,
+        "route_assignment_mode": row.route_assignment_mode,
         "group_id": str(row.group_id),
         "group_name": row.group_name,
         "group_slug": row.group_slug,
@@ -1121,6 +1139,11 @@ async def create_cleanup_event(payload: CreateCleanupEventRequest, db: AsyncSess
 @router.patch("/{cleanup_id}")
 async def patch_cleanup_event(cleanup_id: UUID, payload: PatchCleanupEventRequest, db: AsyncSession = Depends(get_db)):
     event = await _get_event_or_404(db, cleanup_id)
+    # A split event's lines are managed through the planned-routes endpoints; the event form
+    # must not add a second, competing route or move the meetup pin to it.
+    if await planned.has_planned_routes(db, cleanup_id):
+        payload.route = None
+        payload.clear_route = False
     _snap_pin_to_route_start(payload)
 
     if not await _can_manage_event(db, event.group_id, cleanup_id, payload.organizer_user_id):
@@ -1243,6 +1266,7 @@ async def rsvp_to_cleanup_event(cleanup_id: UUID, payload: RsvpRequest, db: Asyn
         {"cleanup_id": str(cleanup_id), "user_id": str(payload.user_id), "status": payload.status},
     )
     row = result.fetchone()
+    await planned.sync_with_rsvp(db, cleanup_id, payload.user_id, payload.status)
     await db.commit()
 
     return {
@@ -1351,10 +1375,14 @@ async def check_in_to_cleanup_event(cleanup_id: UUID, payload: CheckInRequest, d
         prox_result = await db.execute(
             text("""
                 SELECT ST_DWithin(
-                    COALESCE(route, location),
+                    COALESCE(c.route, c.location),
                     ST_SetSRID(ST_MakePoint(:lon, :lat), 4326)::geography,
                     :threshold
-                ) FROM cleanups WHERE id = :id
+                ) OR EXISTS (
+                    SELECT 1 FROM cleanup_event_planned_routes leg
+                    WHERE leg.cleanup_id = c.id
+                      AND ST_DWithin(leg.route, ST_SetSRID(ST_MakePoint(:lon, :lat), 4326)::geography, :threshold)
+                ) FROM cleanups c WHERE c.id = :id
             """),
             {
                 "lon": payload.longitude,
@@ -1411,6 +1439,8 @@ async def check_in_to_cleanup_event(cleanup_id: UUID, payload: CheckInRequest, d
             apply_multiplier=False,
         )
 
+    await planned.place_on_checkin(db, cleanup_id, payload.user_id)
+    route_status = await planned.route_status(db, cleanup_id, payload.user_id)
     await db.commit()
 
     return {
@@ -1418,6 +1448,7 @@ async def check_in_to_cleanup_event(cleanup_id: UUID, payload: CheckInRequest, d
         "checked_in_at": row.checked_in_at.isoformat(),
         "points_awarded": points_awarded,
         "first_checkin_bonus": first_checkin_bonus,
+        **route_status,
     }
 
 
@@ -1469,6 +1500,8 @@ async def organizer_check_in_attendee(cleanup_id: UUID, payload: OrganizerCheckI
             recorded_by_user_id=payload.organizer_user_id,
         )
 
+    await planned.place_on_checkin(db, cleanup_id, payload.attendee_user_id)
+    route_status = await planned.route_status(db, cleanup_id, payload.attendee_user_id)
     await db.commit()
 
     return {
@@ -1476,6 +1509,7 @@ async def organizer_check_in_attendee(cleanup_id: UUID, payload: OrganizerCheckI
         "checked_in_at": row.checked_in_at.isoformat(),
         "points_awarded": points_awarded,
         "first_checkin_bonus": first_checkin_bonus,
+        **route_status,
     }
 
 
@@ -1579,6 +1613,7 @@ async def log_for_attendee(cleanup_id: UUID, payload: LogForAttendeeRequest, db:
             "contribution_id": recorded.contribution_id,
         },
     )
+    await planned.place_on_checkin(db, cleanup_id, payload.attendee_user_id)
     await db.commit()
 
     return {"contribution_id": recorded.contribution_id, "value": recorded.value}
@@ -1842,6 +1877,8 @@ async def log_team_total(cleanup_id: UUID, payload: LogTeamTotalRequest, db: Asy
                 "should_check_in": should_check_in,
             },
         )
+        if should_check_in:
+            await planned.place_on_checkin(db, cleanup_id, user_id)
 
     await db.execute(
         text("""
@@ -2282,15 +2319,26 @@ async def get_nearby_reports(cleanup_id: UUID, organizer_user_id: UUID, db: Asyn
             SELECT pr.id, pr.severity, pr.reported_at, pr.image_urls,
                    ST_Y(pr.location::geometry) AS latitude,
                    ST_X(pr.location::geometry) AS longitude,
-                   ST_Distance(pr.location, COALESCE(ev.route, ev.location)) AS distance_m
+                   LEAST(
+                       ST_Distance(pr.location, COALESCE(ev.route, ev.location)),
+                       (SELECT MIN(ST_Distance(pr.location, leg.route))
+                        FROM cleanup_event_planned_routes leg WHERE leg.cleanup_id = :cleanup_id)
+                   ) AS distance_m
             FROM problem_reports pr
             CROSS JOIN (SELECT location, route FROM cleanups WHERE id = :cleanup_id) ev
             WHERE pr.campaign_id = :campaign_id
               AND pr.status = 'open'
-              AND ST_DWithin(
-                  pr.location,
-                  COALESCE(ev.route, ev.location),
-                  CAST(:threshold AS double precision)
+              AND (
+                  ST_DWithin(
+                      pr.location,
+                      COALESCE(ev.route, ev.location),
+                      CAST(:threshold AS double precision)
+                  )
+                  OR EXISTS (
+                      SELECT 1 FROM cleanup_event_planned_routes leg
+                      WHERE leg.cleanup_id = :cleanup_id
+                        AND ST_DWithin(pr.location, leg.route, CAST(:threshold AS double precision))
+                  )
               )
             ORDER BY distance_m ASC
         """),
@@ -2435,6 +2483,36 @@ async def list_campaign_cleanup_routes(campaign_id: UUID, db: AsyncSession = Dep
             "grace_after": grace_after,
         },
     )
+    rows = result.fetchall()
+    # Split events keep their geometry in cleanup_event_planned_routes (one row per route,
+    # all sharing the event's id). They are flagged `planned` so the map draws the lines and
+    # corridors but keeps a single marker at the meetup pin.
+    planned_result = await db.execute(
+        text("""
+            SELECT
+                c.id, ST_AsGeoJSON(pr.route)::json AS route,
+                c.group_id, g.name AS group_name, g.image_url AS group_logo_url,
+                ST_AsGeoJSON(ST_Buffer(pr.route, :radius))::json AS buffer
+            FROM cleanup_event_planned_routes pr
+            JOIN cleanups c ON c.id = pr.cleanup_id
+            LEFT JOIN groups g ON g.id = c.group_id
+            WHERE c.campaign_id = :campaign_id
+              AND c.is_group_event
+              AND c.status IN ('scheduled', 'in_progress')
+              AND (
+                COALESCE(c.scheduled_end, c.scheduled_start) IS NULL
+                OR COALESCE(c.scheduled_end, c.scheduled_start)
+                    + (:grace_after * INTERVAL '1 minute') + INTERVAL '1 day' > NOW()
+              )
+            ORDER BY c.created_at DESC, pr.sort_order
+            LIMIT 500
+        """),
+        {
+            "campaign_id": str(campaign_id),
+            "radius": settings.get("cleanup_event_proximity_meters", 150.0),
+            "grace_after": grace_after,
+        },
+    )
     return [
         {
             "id": str(row.id),
@@ -2444,8 +2522,21 @@ async def list_campaign_cleanup_routes(campaign_id: UUID, db: AsyncSession = Dep
             "group_name": row.group_name,
             "group_logo_url": row.group_logo_url,
             "buffer": row.buffer,
+            "planned": False,
         }
-        for row in result.fetchall()
+        for row in rows
+    ] + [
+        {
+            "id": str(row.id),
+            "route": row.route,
+            "route_photos": [],
+            "group_id": str(row.group_id) if row.group_id else None,
+            "group_name": row.group_name,
+            "group_logo_url": row.group_logo_url,
+            "buffer": row.buffer,
+            "planned": True,
+        }
+        for row in planned_result.fetchall()
     ]
 
 

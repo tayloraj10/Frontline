@@ -3,14 +3,16 @@
 import { useEffect, useRef, useState } from "react";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
-
-const MAPTILER_KEY = process.env.NEXT_PUBLIC_MAPTILER_KEY;
-
-function styleUrl(id: string) {
-  return `https://api.maptiler.com/maps/${id}/style.json?key=${MAPTILER_KEY}`;
-}
+import { MapStyleSwitcher, styleUrl, type MapStyleId } from "./eventMapControls";
 
 const LOOP_CLOSE_METERS = 20;
+/** A tap this close (px) to the start dot also closes the loop, however far out the map is zoomed. */
+const LOOP_CLOSE_PX = 14;
+/** How close (px) a press has to be to grab a point. Fingers need more room. */
+const GRAB_PX_MOUSE = 10;
+const GRAB_PX_TOUCH = 18;
+/** Movement (px) before a press on a point counts as a drag rather than a tap. */
+const DRAG_START_PX = 4;
 
 /** Haversine distance in meters between two [lng, lat] points. */
 function distanceMeters(a: [number, number], b: [number, number]): number {
@@ -24,6 +26,25 @@ function distanceMeters(a: [number, number], b: [number, number]): number {
   return 2 * R * Math.asin(Math.sqrt(h));
 }
 
+function isLoop(coords: [number, number][]): boolean {
+  const first = coords[0];
+  const last = coords[coords.length - 1];
+  return coords.length >= 3 && first[0] === last[0] && first[1] === last[1];
+}
+
+type OtherRoute = { coordinates: [number, number][]; color: string };
+
+function lineFeatures(lines: OtherRoute[]) {
+  return {
+    type: "FeatureCollection" as const,
+    features: lines.map(({ coordinates, color }) => ({
+      type: "Feature" as const,
+      properties: { color },
+      geometry: { type: "LineString" as const, coordinates },
+    })),
+  };
+}
+
 /** Click-to-add-vertex route drawing tool. Standalone map instance (no campaign
  * dependencies), following the same self-contained pattern as RoutePreviewMap. */
 export default function RoutePicker({
@@ -33,21 +54,45 @@ export default function RoutePicker({
   onChange,
   styleId = "outdoor",
   heightClassName = "h-[360px]",
+  emptyHint = "Tap the map to place the meetup point (start)",
+  meetup,
+  color = "#f59e0b",
+  otherRoutes,
 }: {
   centerLat: number;
   centerLng: number;
   initialCoordinates?: [number, number][] | null;
   onChange: (coordinates: [number, number][] | null) => void;
-  styleId?: string;
+  styleId?: MapStyleId;
   heightClassName?: string;
+  emptyHint?: string;
+  /** Shows the event's meetup point as a pin; tapping it adds that exact spot to the line. */
+  meetup?: { lat: number; lng: number };
+  /** Color of the drawn line and its points. */
+  color?: string;
+  /** The event's other routes, faded for reference. They can't be tapped or edited. */
+  otherRoutes?: OtherRoute[];
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const coordsRef = useRef<[number, number][]>(initialCoordinates ?? []);
   const onChangeRef = useRef(onChange);
-  onChangeRef.current = onChange;
-  const [coordCount, setCoordCount] = useState(coordsRef.current.length);
-  const [justClosedLoop, setJustClosedLoop] = useState(false);
+  const colorRef = useRef(color);
+  const otherRoutesRef = useRef(otherRoutes ?? []);
+  const [basemap, setBasemap] = useState<MapStyleId>(styleId);
+  // The line as it was before each change, so Undo can take back a move as well as an added point.
+  const historyRef = useRef<[number, number][][]>([]);
+  const [coordCount, setCoordCount] = useState(initialCoordinates?.length ?? 0);
+  const [isClosed, setIsClosed] = useState(() => isLoop(initialCoordinates ?? []));
+
+  useEffect(() => {
+    onChangeRef.current = onChange;
+  }, [onChange]);
+
+  const syncShape = () => {
+    setCoordCount(coordsRef.current.length);
+    setIsClosed(isLoop(coordsRef.current));
+  };
 
   const redraw = () => {
     const m = mapRef.current;
@@ -81,7 +126,24 @@ export default function RoutePicker({
     mapRef.current = m;
     m.addControl(new maplibregl.NavigationControl(), "top-right");
 
-    m.on("load", () => {
+    // Runs on first load and again after every basemap change, which drops custom layers.
+    m.on("style.load", () => {
+      if (m.getSource("route-picker")) return;
+      m.addSource("route-picker-others", { type: "geojson", data: lineFeatures(otherRoutesRef.current) });
+      m.addLayer({
+        id: "route-picker-others-casing",
+        type: "line",
+        source: "route-picker-others",
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: { "line-color": "#ffffff", "line-width": 5, "line-opacity": 0.6 },
+      });
+      m.addLayer({
+        id: "route-picker-others-line",
+        type: "line",
+        source: "route-picker-others",
+        layout: { "line-cap": "round", "line-join": "round" },
+        paint: { "line-color": ["get", "color"], "line-width": 3, "line-opacity": 0.5 },
+      });
       m.addSource("route-picker", {
         type: "geojson",
         data: { type: "FeatureCollection", features: [] },
@@ -100,7 +162,7 @@ export default function RoutePicker({
         source: "route-picker",
         filter: ["==", ["geometry-type"], "LineString"],
         layout: { "line-cap": "round", "line-join": "round" },
-        paint: { "line-color": "#f59e0b", "line-width": 4, "line-dasharray": [0.5, 1.5] },
+        paint: { "line-color": colorRef.current, "line-width": 4, "line-dasharray": [0.5, 1.5] },
       });
       m.addLayer({
         id: "route-picker-vertices",
@@ -109,35 +171,123 @@ export default function RoutePicker({
         filter: ["==", ["geometry-type"], "Point"],
         paint: {
           "circle-radius": ["case", ["==", ["get", "start"], true], 10, 6],
-          "circle-color": ["case", ["==", ["get", "start"], true], "#10b981", "#f59e0b"],
+          "circle-color": ["case", ["==", ["get", "start"], true], "#10b981", colorRef.current],
           "circle-stroke-width": 2,
           "circle-stroke-color": "#451a03",
         },
       });
       redraw();
+    });
+
+    m.on("load", () => {
       if (coordsRef.current.length >= 2) {
         const bounds = coordsRef.current.reduce(
           (b, c) => b.extend(c),
           new maplibregl.LngLatBounds(coordsRef.current[0], coordsRef.current[0]),
         );
+        if (meetup) bounds.extend([meetup.lng, meetup.lat]);
         m.fitBounds(bounds, { padding: 40 });
       }
     });
 
-    m.on("click", (e) => {
-      const clicked: [number, number] = [e.lngLat.lng, e.lngLat.lat];
+    const addPoint = (clicked: [number, number]) => {
       const start = coordsRef.current[0];
-      const shouldSnap = coordsRef.current.length >= 2 && distanceMeters(clicked, start) <= LOOP_CLOSE_METERS;
+      const shouldSnap =
+        coordsRef.current.length >= 2 &&
+        (distanceMeters(clicked, start) <= LOOP_CLOSE_METERS ||
+          m.project(clicked).dist(m.project(start)) <= LOOP_CLOSE_PX);
       const next = shouldSnap ? start : clicked;
 
+      historyRef.current.push(coordsRef.current);
       coordsRef.current = [...coordsRef.current, next];
-      setCoordCount(coordsRef.current.length);
-      setJustClosedLoop(shouldSnap);
+      syncShape();
       redraw();
       onChangeRef.current(coordsRef.current.length >= 2 ? coordsRef.current : null);
+    };
+
+    m.on("click", (e) => addPoint([e.lngLat.lng, e.lngLat.lat]));
+
+    /** The point under the press, or -1. */
+    const pointAt = (at: { x: number; y: number }, radius: number) => {
+      let best = -1;
+      let bestDistance = radius;
+      coordsRef.current.forEach((c, i) => {
+        const p = m.project(c);
+        const d = Math.hypot(p.x - at.x, p.y - at.y);
+        if (d <= bestDistance) {
+          best = i;
+          bestDistance = d;
+        }
+      });
+      return best;
+    };
+
+    let drag: { before: [number, number][]; index: number; x: number; y: number; moved: boolean } | null = null;
+    // A drag that ends on the meetup pin would otherwise also count as a tap on it.
+    let justDragged = false;
+
+    const endDrag = () => {
+      document.removeEventListener("mouseup", endDrag);
+      document.removeEventListener("touchend", endDrag);
+      document.removeEventListener("touchcancel", endDrag);
+      if (drag?.moved) {
+        justDragged = true;
+        setTimeout(() => (justDragged = false), 0);
+        historyRef.current.push(drag.before);
+        onChangeRef.current(coordsRef.current.length >= 2 ? coordsRef.current : null);
+      }
+      drag = null;
+      m.getCanvas().style.cursor = "";
+    };
+
+    const startDrag = (e: maplibregl.MapMouseEvent | maplibregl.MapTouchEvent, radius: number) => {
+      const index = pointAt(e.point, radius);
+      if (index < 0) return;
+      e.preventDefault(); // keeps the map from panning under the point
+      drag = { before: coordsRef.current, index, x: e.point.x, y: e.point.y, moved: false };
+      document.addEventListener("mouseup", endDrag);
+      document.addEventListener("touchend", endDrag);
+      document.addEventListener("touchcancel", endDrag);
+    };
+
+    const moveDrag = (e: maplibregl.MapMouseEvent | maplibregl.MapTouchEvent) => {
+      if (!drag) return;
+      if (!drag.moved && Math.hypot(e.point.x - drag.x, e.point.y - drag.y) < DRAG_START_PX) return;
+      drag.moved = true;
+      const from = drag.before[drag.index];
+      const to: [number, number] = [e.lngLat.lng, e.lngLat.lat];
+      // Points stacked on the same spot (a closed loop's start and end) move together.
+      coordsRef.current = drag.before.map((c) => (c[0] === from[0] && c[1] === from[1] ? to : c));
+      redraw();
+    };
+
+    m.on("mousedown", (e) => {
+      if (e.originalEvent.button === 0) startDrag(e, GRAB_PX_MOUSE);
     });
+    m.on("touchstart", (e) => {
+      if (e.points.length === 1) startDrag(e, GRAB_PX_TOUCH);
+    });
+    m.on("mousemove", (e) => {
+      if (drag) {
+        m.getCanvas().style.cursor = "grabbing";
+        moveDrag(e);
+      } else {
+        m.getCanvas().style.cursor = pointAt(e.point, GRAB_PX_MOUSE) >= 0 ? "grab" : "";
+      }
+    });
+    m.on("touchmove", moveDrag);
+
+    if (meetup) {
+      const marker = new maplibregl.Marker({ color: "#ef4444" }).setLngLat([meetup.lng, meetup.lat]).addTo(m);
+      marker.getElement().addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (!justDragged) addPoint([meetup.lng, meetup.lat]);
+      });
+    }
 
     return () => {
+      drag = null;
+      endDrag();
       m.remove();
       mapRef.current = null;
     };
@@ -153,18 +303,38 @@ export default function RoutePicker({
     m.jumpTo({ center: [centerLng, centerLat] });
   }, [centerLat, centerLng]);
 
+  useEffect(() => {
+    colorRef.current = color;
+    const m = mapRef.current;
+    if (!m?.getLayer("route-picker-line")) return;
+    m.setPaintProperty("route-picker-line", "line-color", color);
+    m.setPaintProperty("route-picker-vertices", "circle-color", ["case", ["==", ["get", "start"], true], "#10b981", color]);
+  }, [color]);
+
+  useEffect(() => {
+    otherRoutesRef.current = otherRoutes ?? [];
+    const src = mapRef.current?.getSource("route-picker-others") as maplibregl.GeoJSONSource | undefined;
+    src?.setData(lineFeatures(otherRoutesRef.current));
+  }, [otherRoutes]);
+
+  const changeBasemap = (id: MapStyleId) => {
+    if (id === basemap) return;
+    setBasemap(id);
+    mapRef.current?.setStyle(styleUrl(id), { diff: false });
+  };
+
   const undoLast = () => {
-    coordsRef.current = coordsRef.current.slice(0, -1);
-    setCoordCount(coordsRef.current.length);
-    setJustClosedLoop(false);
+    // Points the route was opened with have no history, so those come off the end.
+    coordsRef.current = historyRef.current.pop() ?? coordsRef.current.slice(0, -1);
+    syncShape();
     redraw();
     onChangeRef.current(coordsRef.current.length >= 2 ? coordsRef.current : null);
   };
 
   const clearAll = () => {
+    historyRef.current = [];
     coordsRef.current = [];
-    setCoordCount(0);
-    setJustClosedLoop(false);
+    syncShape();
     redraw();
     onChangeRef.current(null);
   };
@@ -173,15 +343,23 @@ export default function RoutePicker({
     <div className={`relative w-full ${heightClassName}`}>
       <div ref={containerRef} className="w-full h-full rounded-lg overflow-hidden border border-zinc-700/50" />
 
-      <div className="absolute top-3 left-1/2 -translate-x-1/2 z-10 w-max max-w-[calc(100%-1.5rem)] px-4 py-2 bg-zinc-900/95 border border-zinc-700 rounded-lg text-xs text-center text-zinc-200 shadow-xl">
-        {justClosedLoop
-          ? "Route closed. Click Undo to reopen"
-          : coordCount === 0
-            ? "Tap the map to place the meetup point (start)"
-            : `Keep clicking to draw the route (${coordCount} point${coordCount === 1 ? "" : "s"})`}
+      <div className="absolute top-2 left-2 z-10">
+        <MapStyleSwitcher active={basemap} onChange={changeBasemap} />
       </div>
 
-      <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-10 flex gap-2">
+      {/* At the bottom so it never covers the zoom buttons; taps pass through it to the map. */}
+      <div className="absolute inset-x-3 bottom-3 z-10 flex flex-col items-center gap-2 pointer-events-none">
+      <div className="w-max max-w-full px-3 py-1.5 bg-zinc-900/95 border border-zinc-700 rounded-lg text-xs text-center text-zinc-200 shadow-xl">
+        {coordCount === 0
+          ? emptyHint
+          : isClosed
+            ? "Loop closed. Undo to reopen"
+            : coordCount >= 3
+              ? "Tap the green start to close a loop"
+              : "Tap to add points, drag to move"}
+      </div>
+
+      <div className="flex gap-2 pointer-events-auto">
         <button
           type="button"
           onClick={undoLast}
@@ -198,6 +376,7 @@ export default function RoutePicker({
         >
           Clear
         </button>
+      </div>
       </div>
     </div>
   );

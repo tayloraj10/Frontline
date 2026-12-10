@@ -15,7 +15,10 @@
     "The app header now shows the Frontline logo.",
     "Fixed map buttons and panels overlapping on some screen sizes, and made the stats panel close button easy to see and click.",
     "Tap an activity in the map panels to jump to it on the map. Profiles have a new map pin button on recent activity.",
-    "The hotspots list now closes when you tap Fly to, so you can see the map."
+    "The hotspots list now closes when you tap Fly to, so you can see the map.",
+    "Big cleanup events can now be split into several routes, and you can see who's on each one. Pick your own route or get one assigned at check-in, and organizers can set route colors, the meetup point, people limits and route leaders. With automatic assignment, friends can get on the same route once they have all checked in. The route drawing map has terrain, street and satellite views and shows your other routes faded. When drawing a route, you can now drag any point to move it. Maps for events with several routes now have terrain, street and satellite views, and the check-in area can be shown or hidden.",
+    "Event maps now open full screen.",
+    "Event organizers can now see the names of people who RSVP'd maybe or can't go before the event."
   ],
   "releases": [
     {

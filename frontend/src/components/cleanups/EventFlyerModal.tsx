@@ -133,7 +133,18 @@ function collectCoords(node: unknown, out: [number, number][]) {
 function defaultBounds(event: CleanupEventDetailData): maplibregl.LngLatBounds | null {
   const pts: [number, number][] = [];
   const route = event.route?.coordinates ?? null;
-  if (route && route.length >= 2) {
+  const planned = event.planned_routes ?? [];
+  if (planned.length > 0) {
+    // Split events: every line and its zone, plus the meetup point's own check-in circle.
+    pts.push([event.lng, event.lat]);
+    for (const r of planned) {
+      collectCoords(r.route.coordinates, pts);
+      collectCoords(r.buffer.coordinates, pts);
+    }
+    if (event.check_in_radius_meters) {
+      pts.push(...circlePolygon(event.lat, event.lng, event.check_in_radius_meters));
+    }
+  } else if (route && route.length >= 2) {
     collectCoords(route, pts);
     if (event.route_buffer) collectCoords((event.route_buffer as { coordinates?: unknown }).coordinates, pts);
   } else if (event.check_in_radius_meters) {
@@ -313,6 +324,12 @@ export default function EventFlyerModal({
     if (!el || !MAPTILER_KEY) return;
     const route = event.route?.coordinates ?? null;
     const hasRoute = !!route && route.length >= 2;
+    const planned = event.planned_routes ?? [];
+    const lineFeatures: GeoJSON.Feature[] = planned.length
+      ? planned.map((r) => ({ type: "Feature", properties: { color: r.color }, geometry: r.route }))
+      : hasRoute
+        ? [{ type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: route! } }]
+        : [];
     const point: [number, number] = [event.lng, event.lat];
 
     const fitPadding = framePadding(el);
@@ -369,19 +386,24 @@ export default function EventFlyerModal({
     snapshotRef.current = scheduleSnapshot;
 
     m.on("load", () => {
-      const zoneData: GeoJSON.Feature | GeoJSON.FeatureCollection =
-        hasRoute && event.route_buffer
-          ? { type: "Feature", properties: {}, geometry: event.route_buffer }
-          : !hasRoute && event.check_in_radius_meters
-            ? {
-              type: "Feature",
-              properties: {},
-              geometry: {
-                type: "Polygon",
-                coordinates: [circlePolygon(event.lat, event.lng, event.check_in_radius_meters)],
-              },
-            }
-            : { type: "FeatureCollection", features: [] };
+      const zoneFeatures: GeoJSON.Feature[] = planned.map((r) => ({
+        type: "Feature",
+        properties: {},
+        geometry: r.buffer,
+      }));
+      if (hasRoute && event.route_buffer) {
+        zoneFeatures.push({ type: "Feature", properties: {}, geometry: event.route_buffer });
+      } else if (!hasRoute && event.check_in_radius_meters) {
+        zoneFeatures.push({
+          type: "Feature",
+          properties: {},
+          geometry: {
+            type: "Polygon",
+            coordinates: [circlePolygon(event.lat, event.lng, event.check_in_radius_meters)],
+          },
+        });
+      }
+      const zoneData: GeoJSON.FeatureCollection = { type: "FeatureCollection", features: zoneFeatures };
       const vis = showZoneRef.current ? "visible" : "none";
       // Same layers and styling as RoutePreviewMap on the event page (static: no comet/pulse
       // animation, so the map settles to idle and can be captured).
@@ -400,10 +422,10 @@ export default function EventFlyerModal({
         layout: { visibility: vis },
         paint: { "line-color": "#38bdf8", "line-width": 1.5, "line-opacity": 0.65 },
       });
-      if (hasRoute) {
+      if (lineFeatures.length > 0) {
         m.addSource("flyer-route", {
           type: "geojson",
-          data: { type: "Feature", properties: {}, geometry: { type: "LineString", coordinates: route! } },
+          data: { type: "FeatureCollection", features: lineFeatures },
         });
         m.addLayer({
           id: "flyer-route-glow",
@@ -433,7 +455,10 @@ export default function EventFlyerModal({
           type: "line",
           source: "flyer-route",
           layout: { "line-cap": "round", "line-join": "round" },
-          paint: { "line-color": "#0284c7", "line-width": ["interpolate", ["linear"], ["zoom"], 10, 2, 16, 5] },
+          paint: {
+            "line-color": ["coalesce", ["get", "color"], "#0284c7"],
+            "line-width": ["interpolate", ["linear"], ["zoom"], 10, 2, 16, 5],
+          },
         });
         m.addLayer({
           id: "flyer-route-arrows",
@@ -917,7 +942,7 @@ export default function EventFlyerModal({
                     aria-pressed={showZone}
                     className={`${chipBase} ${showZone ? chipOn : chipOff}`}
                   >
-                    {event.route ? "Check-in zone" : "Check-in radius"}: {showZone ? "On" : "Off"}
+                    {event.route || event.planned_routes?.length ? "Check-in zone" : "Check-in radius"}: {showZone ? "On" : "Off"}
                   </button>
                 </div>
                 {logoUrls.length > 0 && (

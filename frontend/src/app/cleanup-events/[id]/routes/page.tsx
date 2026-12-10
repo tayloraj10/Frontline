@@ -22,7 +22,7 @@ export default async function EventRoutesPage({ params }: Props) {
         <BackToCampaignButton campaignSlug={event.campaign_slug} />
       </div>
       <h1 className="font-display flex items-center gap-2 mt-6 text-xl font-bold text-zinc-100">
-        Routes &amp; photos
+        Tracked routes &amp; photos
         <span className="px-1.5 py-0.5 rounded text-[10px] font-bold tracking-wide bg-violet-950/60 border border-violet-700/60 text-violet-300">
           BETA
         </span>

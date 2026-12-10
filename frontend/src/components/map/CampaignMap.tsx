@@ -2747,7 +2747,8 @@ export default function CampaignMap({
     // Events with a route are already rendered by updateCleanupRouteMarkers (at the
     // route's midpoint) — drawing a second point marker here at the event's own lat/lng
     // produced two markers (and two radius circles) for what is really one event.
-    const routeEventIds = new Set(routes.map((r) => r.id));
+    // Split events (planned routes) are the exception: their one marker is the meetup pin.
+    const routeEventIds = new Set(routes.filter((r) => !r.planned).map((r) => r.id));
     const pointOnlyEvents = events.filter((event) => !routeEventIds.has(event.id));
 
     for (const event of pointOnlyEvents) {
@@ -3028,7 +3029,7 @@ export default function CampaignMap({
         features: routes.flatMap((r) => {
           // Pulsing start ring is for group event routes only; individual routes stay plain.
           const ev = eventById.get(r.id);
-          if (!ev || ev.is_past) return [];
+          if (!ev || ev.is_past || r.planned) return [];
           const g = r.route as GeoJSON.Geometry;
           const first =
             g.type === "LineString" ? g.coordinates[0] : g.type === "MultiLineString" ? g.coordinates[0]?.[0] : undefined;
@@ -3149,7 +3150,7 @@ export default function CampaignMap({
 
       for (const r of routes) {
         const coords = r.route.coordinates;
-        if (!coords || coords.length === 0) continue;
+        if (r.planned || !coords || coords.length === 0) continue;
         const event = eventById.get(r.id);
         const mid = event ? coords[0] : coords[Math.floor(coords.length / 2)];
 
