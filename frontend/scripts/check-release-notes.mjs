@@ -39,8 +39,19 @@ for (const r of notes.releases ?? []) {
     prevDate = r.date;
   }
   if (r.title !== undefined && !isText(r.title)) errors.push(`${tag}: title is empty`);
-  if (!Array.isArray(r.items) || r.items.length === 0) errors.push(`${tag}: needs at least one item`);
-  for (const s of r.items ?? []) {
+  if (r.sections !== undefined && r.items !== undefined) errors.push(`${tag}: use items or sections, not both`);
+  const sections = Array.isArray(r.sections) ? r.sections : [{ items: r.items }];
+  if (r.sections !== undefined) {
+    if (!Array.isArray(r.sections) || r.sections.length === 0) errors.push(`${tag}: sections must be a non-empty array`);
+    for (const sec of sections) {
+      if (!isText(sec.heading)) errors.push(`${tag}: section is missing a heading`);
+      else if (bad(sec.heading)) errors.push(`${tag}: heading "${sec.heading}" ${bad(sec.heading)}`);
+    }
+  }
+  if (sections.some((sec) => !Array.isArray(sec.items) || sec.items.length === 0)) {
+    errors.push(`${tag}: needs at least one item`);
+  }
+  for (const s of sections.flatMap((sec) => sec.items ?? [])) {
     if (!isText(s)) errors.push(`${tag}: empty bullet`);
     else if (bad(s)) errors.push(`${tag}: bullet "${s.slice(0, 40)}" ${bad(s)}`);
   }
