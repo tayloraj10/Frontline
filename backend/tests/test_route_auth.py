@@ -11,7 +11,7 @@ from app.main import app
 
 AUDITED_PREFIXES = ("/api/marketplace", "/api/payments", "/api/sponsorships", "/api/campaigns/trash-war/onboarding-checklist", "/api/beta-agreement",
     "/api/cleanup-events/{cleanup_id}/planned-routes", "/api/cleanup-events/{cleanup_id}/my-planned-route",
-    "/api/cleanup-events/{cleanup_id}/route-assignment")
+    "/api/cleanup-events/{cleanup_id}/route-assignment", "/api/vision")
 AUTH_DEPS = {require_user, require_admin, require_payments_admin, require_service}
 SIGNATURE_VERIFIED = {"/api/payments/webhooks/stripe"}
 # Static job-category catalog (labels, icons, colors) and the Stripe test/live flag for the test-mode banner:

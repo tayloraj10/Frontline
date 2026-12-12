@@ -3516,6 +3516,7 @@ const CATEGORY_LABELS: Record<string, string> = {
   notifications: "Email notifications",
   bonus_spots: "Bonus spots",
   payments: "Payments",
+  automation: "Automation",
 };
 
 // The DB keeps every money setting in one "payments" category. The admin page shows one Payments
@@ -3581,6 +3582,8 @@ const BOOLEAN_SETTING_KEYS = new Set([
   "payments_admin_preview",
   "marketplace_enabled",
   "email_organizer_followup_enabled",
+  "vision_autofill_enabled",
+  "vision_autofill_public",
 ]);
 
 const METERS_TO_FEET = 3.28084;

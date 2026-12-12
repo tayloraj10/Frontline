@@ -18,6 +18,9 @@ class Settings(BaseSettings):
     sentry_dsn: str = ""
     admin_api_secret: str = ""
     resend_api_key: str = ""
+    # Photo auto-fill (app/services/vision.py). Blank locally falls back to `ant auth login` credentials.
+    anthropic_api_key: str = ""
+    vision_model: str = "claude-sonnet-5-5"
     frontend_url: str = "http://localhost:3000"
 
     # Stripe test/live switch, resolved in app/services/stripe_mode.py. STRIPE_LIVE=true uses the
