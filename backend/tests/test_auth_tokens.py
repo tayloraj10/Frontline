@@ -1,4 +1,4 @@
-import json
+import base64
 import time
 
 import jwt
@@ -17,8 +17,10 @@ KID = "test-key"
 @pytest.fixture
 def keypair(monkeypatch):
     private = ec.generate_private_key(ec.SECP256R1())
-    jwk = json.loads(jwt.algorithms.ECAlgorithm.to_jwk(private.public_key()))
-    jwk.update(kid=KID, alg="ES256", use="sig")
+    # Built by hand: PyJWT's to_jwk drops leading zero bytes, which fails for about 1 in 128 random keys.
+    numbers = private.public_key().public_numbers()
+    x, y = (base64.urlsafe_b64encode(n.to_bytes(32, "big")).rstrip(b"=").decode() for n in (numbers.x, numbers.y))
+    jwk = {"kty": "EC", "crv": "P-256", "x": x, "y": y, "kid": KID, "alg": "ES256", "use": "sig"}
     monkeypatch.setattr(auth, "_keys", {KID: jwk})
     monkeypatch.setattr(auth, "_fetched_at", time.monotonic())
     return private
