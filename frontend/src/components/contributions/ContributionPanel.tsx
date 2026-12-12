@@ -992,9 +992,7 @@ function ContributeModal({
       ? null
       : autofillBagCount === 0
         ? "We couldn't count any bags in that photo, so enter them yourself."
-        : bagsAutofilled
-          ? `Filled from your photo. It may not be accurate, so please check the counts. ${autofill.result.unclear ? "Some bags were hard to see. " : ""}${autofill.result.note}`
-          : null;
+        : `Your photo shows ${autofill.result.small_bags} small and ${autofill.result.large_bags} large ${autofillBagCount === 1 ? "bag" : "bags"}.${bagsAutofilled ? " We filled those in." : ""} This may not be accurate, so please check the counts. ${autofill.result.unclear ? "Some bags were hard to see. " : ""}${autofill.result.note}`;
 
   // Fetched once for the basis picker below — active bag types + countable item types.
   useEffect(() => {
@@ -1747,7 +1745,7 @@ function ContributeModal({
                 <p className="text-xs text-zinc-500">Add a photo to count your bags from it.</p>
               ) : (
                 <PhotoReadButton
-                  label="📷 Count bags from my photo"
+                  label="Count bags from my photo"
                   reading={autofill.reading}
                   done={Boolean(autofill.result)}
                   error={autofill.error}
@@ -2373,7 +2371,7 @@ function ReportModal({
             <p className="text-sm text-zinc-400">{SEVERITY_DESCRIPTIONS[severity]}</p>
             {autofillOn && photo && (
               <PhotoReadButton
-                label="📷 Suggest from my photo"
+                label="Suggest from my photo"
                 reading={autofill.reading}
                 done={Boolean(autofill.result)}
                 error={autofill.error}
@@ -2384,8 +2382,10 @@ function ReportModal({
             {autofill.result && !autofill.result.trash_visible && (
               <p className="text-xs text-amber-300" role="status">We couldn&apos;t spot trash in this photo. Check it&apos;s the right one.</p>
             )}
-            {autofill.result?.severity === severity && (
-              <p className="text-xs text-sky-300" role="status">Suggested from your photo. It may not be accurate, so please check it.</p>
+            {autofill.result?.severity && (
+              <p className="text-xs text-sky-300" role="status">
+                Your photo suggests {severityMeta(autofill.result.severity).label.toLowerCase()}. This may not be accurate, so please check it.
+              </p>
             )}
             <p className="text-xs text-zinc-500">
               You earn{" "}

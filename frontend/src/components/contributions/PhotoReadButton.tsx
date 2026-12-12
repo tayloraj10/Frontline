@@ -1,5 +1,6 @@
 "use client";
 
+import { Camera } from "lucide-react";
 import Button from "@/components/ui/Button";
 import type { VisionUsage } from "@/lib/photoAutofill";
 
@@ -24,9 +25,10 @@ export default function PhotoReadButton({
     ? `You've used all ${usage.limit} photo reads for today. Please fill this in yourself.`
     : null);
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className="flex flex-col gap-1.5 text-center">
       {!done && (
-        <Button variant="secondary" loading={reading} disabled={Boolean(blocked)} onClick={onClick}>
+        <Button variant="accent" loading={reading} disabled={Boolean(blocked)} onClick={onClick}>
+          {!reading && <Camera className="h-4 w-4 shrink-0" aria-hidden="true" />}
           {reading ? "Reading your photo…" : label}
         </Button>
       )}
@@ -34,7 +36,7 @@ export default function PhotoReadButton({
       {blocked && !done ? (
         <p className="text-xs text-amber-300">{blocked}</p>
       ) : usage && (
-        <p className="text-xs text-zinc-500">{usage.remaining} of {usage.limit} photo reads left today</p>
+        <p className="text-xs text-zinc-400">{usage.remaining} of {usage.limit} photo reads left today</p>
       )}
     </div>
   );
