@@ -793,6 +793,7 @@ Tables that drive live map updates:
 
 - [x] Campaign detail page with map + stats
 - [x] Contribution submission form (photo upload to R2, GPS capture, bag count)
+- [~] Photo auto-fill for Log Cleanup (small and large bag counts only) and Report Trash (severity): built 2026-12-12 (migration 184), admin-only until `vision_autofill_public` is on, accuracy not yet tested on real photos, consent prompt and privacy policy disclosure needed before cutover. See `dev-docs/photo-autofill-scoping-2026-12-11.md`.
 - [x] Proximity validation via PostGIS `ST_DWithin` (check GPS within reasonable distance of claimed tract)
 - [x] Point-in-polygon tract assignment via PostGIS `ST_Contains` (auto-assign submission to correct census tract)
 - [x] FastAPI endpoint to process contribution, update territory_claims

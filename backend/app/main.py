@@ -2,7 +2,7 @@ import sentry_sdk
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.routes import account, admin, admin_prod, admin_roles, beta_agreement, campaign_dashboard, team_events, cleanup_events, content_flags, contributions, decay, device_tokens, events, geo_units, groups, health, leaderboard, marketplace, onboarding, partners, payments, planned_routes, problem_reports, sponsorship_pools, sponsorships, tiles, upload, users
+from app.api.routes import account, admin, admin_prod, admin_roles, beta_agreement, campaign_dashboard, team_events, cleanup_events, content_flags, contributions, decay, device_tokens, events, geo_units, groups, health, leaderboard, marketplace, onboarding, partners, payments, planned_routes, problem_reports, sponsorship_pools, sponsorships, tiles, upload, users, vision
 from app.core.config import settings
 
 if settings.sentry_dsn:
@@ -56,5 +56,6 @@ app.include_router(sponsorship_pools.router, prefix="/api", dependencies=beta_ga
 app.include_router(marketplace.router, prefix="/api", dependencies=beta_gate)
 app.include_router(beta_agreement.router, prefix="/api")
 app.include_router(onboarding.router, prefix="/api")
+app.include_router(vision.router, prefix="/api")
 if not settings.is_production:
     app.include_router(admin.router, prefix="/api")

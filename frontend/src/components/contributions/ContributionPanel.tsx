@@ -3,7 +3,7 @@
 import InlineTip from "@/components/walkthrough/InlineTip";
 import GuideNote, { GUIDE_OUTLINE } from "@/components/onboarding/GuideNote";
 import PermissionHelp from "@/components/PermissionHelp";
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import dynamic from "next/dynamic";
 import { AnimatePresence, motion } from "framer-motion";
 import Link from "next/link";
@@ -15,6 +15,7 @@ import { useGameSettings, SettingValue } from "@/lib/gameSettings";
 import { refreshUserPoints } from "@/lib/userPoints";
 import { formatPoints } from "@/lib/formatPoints";
 import { uploadToR2 } from "@/lib/uploadToR2";
+import { analyzeCleanupPhotos, analyzeTrashReportPhoto, uploadedUrl, usePhotoAutofill } from "@/lib/photoAutofill";
 import { createCleanupEvent, updateCleanupEvent } from "@/lib/cleanupEvents";
 import { EventTimeFormWarnings } from "@/components/cleanups/EventTimeWarning";
 import { getIntersectingGeoUnits, type IntersectingGeoUnit, type RouteLineString, type RoutePhoto } from "@/lib/cleanupRoutes";
@@ -32,6 +33,7 @@ import ConfirmModal from "@/components/ui/ConfirmModal";
 import { GuidedStepper, StepperNav, ViewModeToggle, type GuidedStep } from "@/components/ui/GuidedStepper";
 import FlowSheet, { FlowFooter, FlowHidden } from "@/components/ui/FlowSheet";
 import { ChoiceChips } from "@/components/ui/fields";
+import PhotoReadButton from "@/components/contributions/PhotoReadButton";
 
 const MiniMapPreview = dynamic(() => import("@/components/map/MiniMapPreview"), {
   ssr: false,
@@ -605,6 +607,8 @@ function ContributeModal({
     "claim_challenge_multiplier",
     "trash_war_solarpunk_credit",
     "pound_value",
+    "vision_autofill_enabled",
+    "vision_autofill_public",
   ] as const);
   const bagValuesReady = gameSettings.small_bag_value !== undefined && gameSettings.large_bag_value !== undefined;
 
@@ -630,6 +634,9 @@ function ContributeModal({
   const [selectedAction, setSelectedAction] = useState<string | null>(null);
   const [photos, setPhotos] = useState<File[]>([]);
   const [existingPhotoUrls, setExistingPhotoUrls] = useState<string[]>(() => prefillPhotoUrls ?? []);
+  // Set when the person edits bag fields, so a late photo count never overwrites their typing.
+  const bagsEditedRef = useRef(false);
+  const [bagsAutofilled, setBagsAutofilled] = useState(false);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   // Jumps straight into the Track screen on mount when reopened via the "resume tracking"
   // chip (ContributeModal remounts fresh each time mode goes back to "contribute", so this
@@ -959,6 +966,36 @@ function ContributeModal({
     return () => urls.forEach((u) => URL.revokeObjectURL(u));
   }, [photos]);
 
+  // Site admins get it first; vision_autofill_public opens it to everyone.
+  const autofillOn = gameSettings.vision_autofill_enabled === 1 && isCleanup && Boolean(userId)
+    && (gameSettings.vision_autofill_public === 1 || Boolean(isSiteAdmin));
+  const autofill = usePhotoAutofill(photos, analyzeCleanupPhotos, (result) => {
+    if (bagsEditedRef.current || result.small_bags + result.large_bags === 0) return;
+    setSmallBags(String(result.small_bags));
+    setLargeBags(String(result.large_bags));
+    setBagsAutofilled(true);
+  }, autofillOn);
+  const countBagsFromPhotos = () => {
+    bagsEditedRef.current = false;
+    autofill.run();
+  };
+  const removePhoto = (index: number) => {
+    setPhotos((prev) => prev.filter((_, i) => i !== index));
+    if (photos.length === 1 && bagsAutofilled && !bagsEditedRef.current) {
+      setSmallBags("1");
+      setLargeBags("0");
+      setBagsAutofilled(false);
+    }
+  };
+  const autofillBagCount = autofill.result ? autofill.result.small_bags + autofill.result.large_bags : 0;
+  const autofillStatus = !autofill.result
+      ? null
+      : autofillBagCount === 0
+        ? "We couldn't count any bags in that photo, so enter them yourself."
+        : bagsAutofilled
+          ? `Filled from your photo. It may not be accurate, so please check the counts. ${autofill.result.unclear ? "Some bags were hard to see. " : ""}${autofill.result.note}`
+          : null;
+
   // Fetched once for the basis picker below — active bag types + countable item types.
   useEffect(() => {
     if (!isCleanup) return;
@@ -1005,7 +1042,7 @@ function ContributeModal({
     setAppliedMultiplier(isCleanup ? effectiveMultiplier : null);
 
     try {
-      const newlyUploadedUrls = photos.length > 0 ? await Promise.all(photos.map((p) => uploadToR2(p))) : [];
+      const newlyUploadedUrls = photos.length > 0 ? await Promise.all(photos.map((p) => uploadedUrl(p))) : [];
       const photoUrls = [...existingPhotoUrls, ...newlyUploadedUrls];
 
       // Dev-sample route photos are already-hosted URLs (kind "uploaded"); real
@@ -1694,7 +1731,7 @@ function ContributeModal({
               <button
                 key={opt.key}
                 type="button"
-                onClick={() => setPointsBasis(opt.key)}
+                onClick={() => { bagsEditedRef.current = true; setPointsBasis(opt.key); }}
                 className={`px-3 py-2 rounded-lg border text-left text-xs font-medium transition-colors ${pointsBasis === opt.key
                   ? "bg-blue-900/60 border-blue-500 text-blue-200"
                   : "bg-zinc-800/60 border-zinc-700 text-zinc-400 hover:border-zinc-500 hover:text-zinc-300 active:border-zinc-500 active:text-zinc-300 active:scale-[0.97]"
@@ -1704,7 +1741,24 @@ function ContributeModal({
               </button>
             ))}
           </div>
-          {pointsBasis !== "bags" && (
+          {autofillOn && pointsBasis === "bags" && (
+            <div className="mb-3 flex flex-col gap-1.5">
+              {photos.length === 0 ? (
+                <p className="text-xs text-zinc-500">Add a photo to count your bags from it.</p>
+              ) : (
+                <PhotoReadButton
+                  label="📷 Count bags from my photo"
+                  reading={autofill.reading}
+                  done={Boolean(autofill.result)}
+                  error={autofill.error}
+                  usage={autofill.usage}
+                  onClick={countBagsFromPhotos}
+                />
+              )}
+              {autofillStatus && <p className="text-xs text-sky-300" role="status">{autofillStatus}</p>}
+            </div>
+          )}
+          {pointsBasis !== "bags" && photos.length === 0 && existingPhotoUrls.length === 0 && (
             <p className="mb-3 flex items-center gap-2 rounded-2xl bg-amber-500/15 ring-1 ring-amber-500/40 px-4 py-2.5 text-sm font-bold text-amber-300">📷 A photo is required for this log type</p>
           )}
 
@@ -1718,14 +1772,14 @@ function ContributeModal({
                 type="number"
                 min={0}
                 value={smallBags}
-                onChange={(e) => setSmallBags(e.target.value.replace(/^0+(?=\d)/, ""))}
+                onChange={(e) => { bagsEditedRef.current = true; setSmallBags(e.target.value.replace(/^0+(?=\d)/, "")); }}
                 className="w-full min-h-11 bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2.5 text-zinc-100 text-sm focus:outline-none focus:border-zinc-500"
               />
               <input
                 type="number"
                 min={0}
                 value={largeBags}
-                onChange={(e) => setLargeBags(e.target.value.replace(/^0+(?=\d)/, ""))}
+                onChange={(e) => { bagsEditedRef.current = true; setLargeBags(e.target.value.replace(/^0+(?=\d)/, "")); }}
                 className="w-full min-h-11 bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2.5 text-zinc-100 text-sm focus:outline-none focus:border-zinc-500"
               />
             </div>
@@ -1759,9 +1813,10 @@ function ContributeModal({
                       type="number"
                       min={0}
                       value={bagTypeCounts[bt.key] ?? ""}
-                      onChange={(e) =>
-                        setBagTypeCounts((prev) => ({ ...prev, [bt.key]: Number(e.target.value.replace(/^0+(?=\d)/, "")) || 0 }))
-                      }
+                      onChange={(e) => {
+                        bagsEditedRef.current = true;
+                        setBagTypeCounts((prev) => ({ ...prev, [bt.key]: Number(e.target.value.replace(/^0+(?=\d)/, "")) || 0 }));
+                      }}
                       placeholder="0"
                       className="w-16 min-h-11 bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2.5 text-zinc-100 text-sm text-right focus:outline-none focus:border-zinc-500 placeholder:text-zinc-600 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                     />
@@ -1943,6 +1998,11 @@ function ContributeModal({
               setPhotos((prev) => (isCleanup ? [...prev, ...files] : files))
             }
           />
+          {autofillOn && !isDecorativeTeamTrack && (
+            <p className="mt-1.5 text-xs text-zinc-500">
+              Get all your bags in one shot and we can count them for you on the next step.
+            </p>
+          )}
           {(existingPhotoUrls.length > 0 || photoPreviews.length > 0) && (
             <div className="mt-2 flex flex-wrap justify-center gap-2">
               {existingPhotoUrls.map((url, i) => (
@@ -1978,7 +2038,7 @@ function ContributeModal({
                     🔍
                   </span>
                   <IconButton
-                    onClick={() => setPhotos((prev) => prev.filter((_, idx) => idx !== i))}
+                    onClick={() => removePhoto(i)}
                     size="sm"
                     className="absolute top-1 right-1 bg-black/70 text-white text-xs leading-none rounded-lg! w-6! h-6!"
                     aria-label="Remove photo"
@@ -2090,9 +2150,11 @@ function ReportModal({
   activeMapStyle,
   onReportSubmitted,
   onReportRemoved,
+  isSiteAdmin,
 }: {
   campaignId: string;
   userId: string | null;
+  isSiteAdmin?: boolean;
   gps: ReturnType<typeof useGPS>;
   overrideCoords: Coords | null;
   onEnterPinPicker: () => void;
@@ -2105,6 +2167,8 @@ function ReportModal({
   const [photo, setPhoto] = useState<File | null>(null);
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
   const [severity, setSeverity] = useState<"low" | "medium" | "high">("medium");
+  // Photo auto-fill never overwrites a severity the person picked.
+  const severityPickedRef = useRef(false);
   const [step, setStep] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [done, setDone] = useState(false);
@@ -2113,7 +2177,21 @@ function ReportModal({
   const [submittedReportId, setSubmittedReportId] = useState<string | null>(null);
   const [undoing, setUndoing] = useState(false);
   const [undone, setUndone] = useState(false);
-  const { values: gameSettings, loading: settingsLoading } = useGameSettings(["trash_report_value"] as const);
+  const { values: gameSettings, loading: settingsLoading } = useGameSettings(["trash_report_value", "vision_autofill_enabled", "vision_autofill_public"] as const);
+  const autofillPhotos = useMemo(() => (photo ? [photo] : []), [photo]);
+  const autofillOn = gameSettings.vision_autofill_enabled === 1 && Boolean(userId)
+    && (gameSettings.vision_autofill_public === 1 || Boolean(isSiteAdmin));
+  const autofill = usePhotoAutofill(autofillPhotos, analyzeTrashReportPhoto, (result) => {
+    if (result.severity && !severityPickedRef.current) setSeverity(result.severity);
+  }, autofillOn);
+  const suggestSeverity = () => {
+    severityPickedRef.current = false;
+    autofill.run();
+  };
+  const choosePhoto = (file: File | null) => {
+    setPhoto(file);
+    if (!severityPickedRef.current) setSeverity("medium");
+  };
 
   useEffect(() => { if (gps.status === "idle") gps.capture(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -2134,7 +2212,7 @@ function ReportModal({
     setSubmitting(true);
     setError(null);
     try {
-      const photoUrl = await uploadToR2(photo);
+      const photoUrl = await uploadedUrl(photo);
 
       const res = await fetch(
         `${process.env.NEXT_PUBLIC_FASTAPI_URL}/api/problem-reports`,
@@ -2242,12 +2320,12 @@ function ReportModal({
         {step === 0 && (
           <>
             <p className="text-sm text-zinc-400">A clear photo helps cleaners find and verify the spot.</p>
-            <PhotoCaptureInput multiple={false} onFilesSelected={(files) => setPhoto(files[0] ?? null)} />
+            <PhotoCaptureInput multiple={false} onFilesSelected={(files) => choosePhoto(files[0] ?? null)} />
             {photoPreview && (
               <div className="relative w-full h-40 rounded-2xl overflow-hidden ring-1 ring-white/10">
                 <img src={photoPreview} alt="" className="w-full h-full object-cover" />
                 <IconButton
-                  onClick={() => setPhoto(null)}
+                  onClick={() => choosePhoto(null)}
                   size="sm"
                   className="absolute top-2 right-2 bg-black/70 text-white text-xs leading-none rounded-full! w-8! h-8!"
                   aria-label="Remove photo"
@@ -2285,7 +2363,7 @@ function ReportModal({
           <>
             <ChoiceChips
               value={severity}
-              onChange={setSeverity}
+              onChange={(value) => { severityPickedRef.current = true; setSeverity(value); }}
               options={[
                 { value: "low", label: "Low", activeClass: "bg-emerald-500 text-white", idleClass: "bg-emerald-950/50 text-emerald-300 hover:bg-emerald-900/60" },
                 { value: "medium", label: "Medium", activeClass: "bg-amber-500 text-white", idleClass: "bg-amber-950/50 text-amber-300 hover:bg-amber-900/60" },
@@ -2293,6 +2371,22 @@ function ReportModal({
               ]}
             />
             <p className="text-sm text-zinc-400">{SEVERITY_DESCRIPTIONS[severity]}</p>
+            {autofillOn && photo && (
+              <PhotoReadButton
+                label="📷 Suggest from my photo"
+                reading={autofill.reading}
+                done={Boolean(autofill.result)}
+                error={autofill.error}
+                usage={autofill.usage}
+                onClick={suggestSeverity}
+              />
+            )}
+            {autofill.result && !autofill.result.trash_visible && (
+              <p className="text-xs text-amber-300" role="status">We couldn&apos;t spot trash in this photo. Check it&apos;s the right one.</p>
+            )}
+            {autofill.result?.severity === severity && (
+              <p className="text-xs text-sky-300" role="status">Suggested from your photo. It may not be accurate, so please check it.</p>
+            )}
             <p className="text-xs text-zinc-500">
               You earn{" "}
               {gameSettings.trash_report_value === undefined ? (
@@ -5025,6 +5119,7 @@ export default function ContributionPanel({
             activeMapStyle={activeMapStyle}
             onReportSubmitted={onReportSubmitted}
             onReportRemoved={onReportRemoved}
+            isSiteAdmin={isSiteAdmin}
           />
         </FlowHidden>
       )}

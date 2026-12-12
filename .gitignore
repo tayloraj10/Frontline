@@ -31,3 +31,6 @@ backend/data/
 frontend/android/app/keystore.properties
 
 dev-docs/store-assets/screenshots/raw/
+
+# Real users' photos and labels for testing photo auto-fill, never committed
+vision-test-photos/
