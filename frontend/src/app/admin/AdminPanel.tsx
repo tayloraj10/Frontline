@@ -18,6 +18,7 @@ import AdultsOnlyBadge from "@/components/partners/AdultsOnlyBadge";
 import OfferForm, { type OfferFormPayload, type OfferFormLocation } from "@/components/partners/OfferForm";
 import BackButton from "@/components/ui/BackButton";
 import FlowGuide from "@/components/walkthrough/FlowGuide";
+import CrmView from "./crm/CrmView";
 import Badge, { type BadgeVariant } from "@/components/ui/Badge";
 import ConfirmModal from "@/components/ui/ConfirmModal";
 import { updateEvent } from "@/lib/events";
@@ -140,11 +141,12 @@ export type GameSetting = {
   sort_order: number;
 };
 
-const TAB_VALUES = ["campaigns", "triggers", "events", "partners", "groups", "team_events", "leaderboard", "moderation", "admins", "settings"] as const;
+const TAB_VALUES = ["campaigns", "crm", "triggers", "events", "partners", "groups", "team_events", "leaderboard", "moderation", "admins", "settings"] as const;
 type Tab = (typeof TAB_VALUES)[number];
 
 const TAB_ICON: Record<Tab, string> = {
   campaigns: "🏁",
+  crm: "📇",
   triggers: "⚡",
   events: "🎉",
   partners: "🤝",
@@ -157,6 +159,7 @@ const TAB_ICON: Record<Tab, string> = {
 };
 const TAB_LABEL: Record<Tab, string> = {
   campaigns: "campaigns",
+  crm: "CRM",
   triggers: "triggers",
   events: "events",
   partners: "partners",
@@ -168,7 +171,7 @@ const TAB_LABEL: Record<Tab, string> = {
   settings: "settings",
 };
 const MOBILE_PRIMARY_TABS: Tab[] = ["campaigns", "events", "groups", "partners"];
-const MOBILE_OVERFLOW_TABS: Tab[] = ["triggers", "team_events", "leaderboard", "moderation", "admins", "settings"];
+const MOBILE_OVERFLOW_TABS: Tab[] = ["crm", "triggers", "team_events", "leaderboard", "moderation", "admins", "settings"];
 
 function toSlug(name: string) {
   return name.toLowerCase().trim()
@@ -4149,12 +4152,12 @@ export default function AdminPanel({
         </div>
       </div>
 
-      <div className="hidden sm:flex items-center gap-1 mb-6 border-b border-zinc-800">
+      <div className="hidden sm:flex flex-wrap items-center gap-1 mb-6 border-b border-zinc-800">
         {TAB_VALUES.map(t => (
           <button
             key={t}
             onClick={() => setTab(t)}
-            className={`px-4 py-2 text-sm font-medium capitalize border-b-2 transition-[color,border-color,transform] duration-150 -mb-px active:scale-[0.97] whitespace-nowrap ${
+            className={`px-3 py-2 text-sm font-medium capitalize border-b-2 transition-[color,border-color,transform] duration-150 -mb-px active:scale-[0.97] whitespace-nowrap ${
               tab === t
                 ? "border-emerald-500 text-emerald-400"
                 : "border-transparent text-zinc-500 hover:text-zinc-300 active:text-zinc-300 transition-colors duration-150"
@@ -4267,6 +4270,7 @@ export default function AdminPanel({
       </nav>
 
       {tab === "campaigns" && <CampaignsTab campaigns={sortedCampaigns} setCampaigns={setCampaigns} />}
+      {tab === "crm" && <CrmView />}
       {tab === "triggers" && <TriggersTab campaigns={activeCampaigns} triggers={triggers} setTriggers={setTriggers} hotspotMultiplier={hotspotMultiplier} />}
       {tab === "events" && <EventsTab campaigns={activeCampaigns} events={events} setEvents={setEvents} currentUserId={currentUserId} />}
       {tab === "partners" && (

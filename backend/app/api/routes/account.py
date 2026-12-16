@@ -134,6 +134,18 @@ async def delete_account(user_id: UUID, db: AsyncSession = Depends(get_db)):
         )
         await db.execute(text("UPDATE game_settings SET updated_by = NULL WHERE updated_by = :id"), {"id": uid})
 
+        # A CRM row linked to this account cascades with the profile; this catches one added by
+        # email that was never linked. Skipped where the CRM migration has not run.
+        if (await db.execute(text("SELECT to_regclass('public.crm_contacts')"))).scalar():
+            await db.execute(
+                text("""
+                    DELETE FROM crm_contacts
+                    WHERE user_id IS NULL
+                      AND lower(email) = (SELECT lower(email) FROM auth.users WHERE id = :id)
+                """),
+                {"id": uid},
+            )
+
         await db.commit()
     except Exception:
         await db.rollback()
