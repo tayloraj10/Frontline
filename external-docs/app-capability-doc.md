@@ -138,6 +138,13 @@ Stepped, mobile-first guides (`components/walkthrough/`, registry `src/walkthrou
 
 On the campaign map: an "Admin controls" dialog to create timed campaign events by picking an area directly on the map, toggle an NYC-neighborhoods overlay (trash-war only), and dismiss timed events.
 
+CRM (a tab in the Admin Panel, `/admin?tab=crm`):
+- People: every app user plus outside contacts, with search, filters, sort, saved filters, "Copy emails" and "Download CSV" (each export is logged). No email is sent from the app.
+- Person page: app activity (contributions, points, groups, last active, Plus, timeline), tags, organization, type, notes, follow-ups and deals.
+- Follow-ups: open tasks across everyone, soonest first.
+- Pipeline: funding, sponsor and partner boards with stages from lead to committed or declined.
+- Outside contacts link to an account automatically once someone confirms the same email. Deleting an account removes its CRM data.
+
 Prod-write paths (`admin_prod.py` — points recompute, spendable-points toggle, cleanup-event wipe, user search) are gated by a shared secret (`ADMIN_API_SECRET`) and are only reachable through the six Next.js proxy routes under `frontend/src/app/api/admin/**`, which **do independently re-verify `is_admin` server-side before forwarding the secret** (confirmed by reading the proxy route source, not just inferred from the backend docstring).
 
 An "Admin guide" link in the panel header opens a triggerable, tab-by-tab walkthrough (`walkthroughs/admin.tsx`).
