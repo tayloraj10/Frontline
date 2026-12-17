@@ -57,7 +57,7 @@ export default function PrivacyContent() {
       <Section title="4. Location Data">
         <p>
           Contribution locations are stored as geographic coordinates and displayed publicly on the
-          campaign map. Do not submit a contribution location if you don't want that location to be
+          campaign map. Do not submit a contribution location if you don&apos;t want that location to be
           visible to other users. We do not continuously track your device location.
         </p>
       </Section>
@@ -77,7 +77,7 @@ export default function PrivacyContent() {
           </li>
           <li>
             <strong className="text-zinc-300">Google OAuth</strong>: optional sign-in (governed
-            by Google's Privacy Policy).
+            by Google&apos;s Privacy Policy).
           </li>
           <li>
             <strong className="text-zinc-300">Cloudflare R2</strong>: image storage.
@@ -125,7 +125,7 @@ export default function PrivacyContent() {
 
       <Section title="10. Changes">
         <p>
-          We may update this policy as the product evolves. We'll update the date at the top and
+          We may update this policy as the product evolves. We&apos;ll update the date at the top and
           notify users of material changes.
         </p>
       </Section>
