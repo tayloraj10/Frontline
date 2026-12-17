@@ -32,5 +32,12 @@ export default async function LegalGate() {
   const needsPrivacy = profile.privacy_version_accepted !== CURRENT_PRIVACY_VERSION;
   if (!needsTerms && !needsPrivacy) return null;
 
-  return <LegalAcceptForm needsTerms={needsTerms} needsPrivacy={needsPrivacy} />;
+  return (
+    <LegalAcceptForm
+      needsTerms={needsTerms}
+      needsPrivacy={needsPrivacy}
+      // Only someone who accepted an earlier version has anything that "changed".
+      returning={!!profile.privacy_version_accepted}
+    />
+  );
 }

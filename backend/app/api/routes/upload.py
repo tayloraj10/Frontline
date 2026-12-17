@@ -22,7 +22,7 @@ def _r2_client():
     )
 
 
-UPLOAD_KINDS = {"contributions", "groups", "profiles", "events", "partners", "team_events", "marketplace"}
+UPLOAD_KINDS = {"contributions", "groups", "profiles", "events", "partners", "team_events", "marketplace", "newsletters"}
 
 
 @router.get("/presign")

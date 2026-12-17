@@ -14,6 +14,7 @@ import Spinner from "@/components/ui/Spinner";
 import {
   CONTACT_TYPES,
   DEFAULT_FILTERS,
+  canEmail,
   crmFetch,
   filterPeople,
   shortDate,
@@ -72,7 +73,9 @@ export default function PeopleTab() {
   const activeCount = (Object.keys(filters) as (keyof Filters)[]).filter(
     (k) => k !== "search" && k !== "sort" && filters[k] !== DEFAULT_FILTERS[k]
   ).length;
-  const withEmail = people.filter((p) => p.email);
+  const emailable = people.filter(canEmail);
+  const leftOut = people.filter((p) => p.email).length - emailable.length;
+  const leftOutNote = leftOut ? ` Left out ${leftOut} who did not opt in to emails.` : "";
 
   const logExport = (kind: "copy" | "csv", count: number) =>
     crmFetch("/exports", "POST", { kind, filters, row_count: count }).catch(() =>
@@ -81,23 +84,24 @@ export default function PeopleTab() {
 
   const copyEmails = async () => {
     try {
-      await navigator.clipboard.writeText(withEmail.map((p) => p.email).join(", "));
+      await navigator.clipboard.writeText(emailable.map((p) => p.email).join(", "));
     } catch {
       setStatus("Could not copy. Use Download CSV instead.");
       return;
     }
-    setStatus(`Copied ${withEmail.length} emails.`);
-    logExport("copy", withEmail.length);
+    setStatus(`Copied ${emailable.length} emails.${leftOutNote}`);
+    logExport("copy", emailable.length);
   };
 
   const downloadCsv = () => {
-    const url = URL.createObjectURL(new Blob([toCsv(people, data.groups)], { type: "text/csv;charset=utf-8" }));
+    const url = URL.createObjectURL(new Blob([toCsv(emailable, data.groups, data.markets)], { type: "text/csv;charset=utf-8" }));
     const link = document.createElement("a");
     link.href = url;
     link.download = `crm-${new Date().toISOString().slice(0, 10)}.csv`;
     link.click();
     URL.revokeObjectURL(url);
-    logExport("csv", people.length);
+    setStatus(`Downloaded ${emailable.length} people.${leftOutNote}`);
+    logExport("csv", emailable.length);
   };
 
   const addContact = async (values: ContactValues) => {
@@ -192,6 +196,8 @@ export default function PeopleTab() {
             {select("Interest", "interest", fromKeys(INTERESTS))}
             {select("Uses the app for", "reason", fromKeys(USAGE_REASONS))}
             {input("Home area contains", "homeArea", "text")}
+            {select("Market", "market", data.markets)}
+            {select("Partnership emails", "optIn", [{ id: "yes", name: "Opted in" }, { id: "no", name: "Not opted in" }])}
             {input("At least this many contributions", "minContributions", "number")}
             {input("At least this many points", "minPoints", "number")}
             {input("Joined on or after", "joinedAfter", "date")}
@@ -218,8 +224,8 @@ export default function PeopleTab() {
         <p className="mr-auto text-sm text-zinc-400">
           {people.length} {people.length === 1 ? "person" : "people"}
         </p>
-        <Button variant="secondary" disabled={!withEmail.length} onClick={copyEmails}>Copy emails</Button>
-        <Button variant="secondary" disabled={!people.length} onClick={downloadCsv}>Download CSV</Button>
+        <Button variant="secondary" disabled={!emailable.length} onClick={copyEmails}>Copy emails</Button>
+        <Button variant="secondary" disabled={!emailable.length} onClick={downloadCsv}>Download CSV</Button>
       </div>
       {status && <p role="status" className="text-sm text-zinc-300">{status}</p>}
       {(error || saved.error) && <p className="text-sm text-red-400">{error || saved.error}</p>}
