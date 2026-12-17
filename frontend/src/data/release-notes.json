@@ -1,5 +1,7 @@
 {
-  "unreleased": [],
+  "unreleased": [
+    "Choose whether you get partnership and marketing emails, and optionally add a phone number and the cities you're interested in. Change them any time in account settings."
+  ],
   "releases": [
     {
       "version": "5.0.8",

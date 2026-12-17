@@ -5,6 +5,7 @@ import Link from "next/link";
 import { createClient } from "@/lib/supabase/server";
 import ThemeToggle from "@/components/ThemeToggle";
 import AccountSettingsForm from "./AccountSettingsForm";
+import ContactSettings from "./ContactSettings";
 
 export const metadata = { title: "Account Settings | Frontline" };
 
@@ -46,7 +47,12 @@ export default async function AccountSettingsPage() {
         adminDigestOptOut={!!profile?.admin_daily_email_opt_out}
       />
 
-      <div className="mt-12 pt-6 border-t border-zinc-800">
+      <div id="emails" className="mt-12 pt-6 border-t border-zinc-800">
+        <h2 className="text-xs font-semibold text-zinc-500 uppercase tracking-wider mb-3">Emails and contact</h2>
+        <ContactSettings />
+      </div>
+
+      <div className="mt-8 pt-6 border-t border-zinc-800">
         <h2 className="text-xs font-semibold text-zinc-500 uppercase tracking-wider mb-3">Appearance</h2>
         <ThemeToggle />
         <p className="mt-2 text-xs text-zinc-500">Auto follows your phone. Light is easier to read in direct sun.</p>

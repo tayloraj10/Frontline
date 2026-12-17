@@ -11,6 +11,11 @@ export default function PrivacyContent() {
             optionally a profile photo.
           </li>
           <li>
+            <strong className="text-zinc-300">Contact preferences</strong>: optionally your phone
+            number and the markets you care about. Phone numbers are not shown to other users, sold
+            or shared for others to market to you.
+          </li>
+          <li>
             <strong className="text-zinc-300">Contribution data</strong>: the actions you log
             (e.g., cleanup reports, photos, location of contributions).
           </li>
@@ -31,7 +36,13 @@ export default function PrivacyContent() {
           <li>To send you transactional emails (account confirmation, password reset).</li>
           <li>To improve the App during beta (usage analytics).</li>
           <li>We do not sell your data to third parties.</li>
-          <li>We do not send marketing emails without your explicit consent.</li>
+          <li>
+            To email you newsletters, partnership news and marketing opportunities. Turn these off
+            any time in account settings or with the unsubscribe link in any of them.
+          </li>
+          <li>
+            We don&apos;t send texts today. If you give us a phone number, we&apos;ll ask before ever texting it.
+          </li>
         </ul>
       </Section>
 
@@ -70,6 +81,9 @@ export default function PrivacyContent() {
           </li>
           <li>
             <strong className="text-zinc-300">Cloudflare R2</strong>: image storage.
+          </li>
+          <li>
+            <strong className="text-zinc-300">Resend</strong>: sending our emails.
           </li>
           <li>
             <strong className="text-zinc-300">MapLibre / map tiles</strong>: map rendering (no

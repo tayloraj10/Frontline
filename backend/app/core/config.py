@@ -18,6 +18,12 @@ class Settings(BaseSettings):
     sentry_dsn: str = ""
     admin_api_secret: str = ""
     resend_api_key: str = ""
+    # Newsletters (app/services/resend_marketing.py). A blank key turns sync and sending off, so local and
+    # test data never reach Resend. Sending also needs the from address and the mailing address.
+    resend_marketing_api_key: str = ""
+    newsletter_from: str = ""
+    newsletter_postal_address: str = ""
+    resend_webhook_secret: str = ""
     # Photo auto-fill (app/services/vision.py). Blank locally falls back to `ant auth login` credentials.
     anthropic_api_key: str = ""
     vision_model: str = "claude-sonnet-5-5"

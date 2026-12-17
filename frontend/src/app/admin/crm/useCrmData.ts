@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { crmFetch } from "@/lib/crm";
 
 /** Load a CRM resource, plus `run` for mutations that reload it afterwards. */
-export function useCrmData<T>(path: string) {
+export function useCrmData<T>(path: string, fetcher: (path: string) => Promise<T> = crmFetch) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -12,7 +12,7 @@ export function useCrmData<T>(path: string) {
 
   useEffect(() => {
     let cancelled = false;
-    crmFetch<T>(path)
+    fetcher(path)
       .then((result) => {
         if (!cancelled) setData(result);
       })
@@ -22,7 +22,7 @@ export function useCrmData<T>(path: string) {
     return () => {
       cancelled = true;
     };
-  }, [path, version]);
+  }, [path, fetcher, version]);
 
   const run = useCallback(async (action: () => Promise<unknown>) => {
     setBusy(true);
