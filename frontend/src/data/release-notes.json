@@ -1,5 +1,7 @@
 {
-  "unreleased": [],
+  "unreleased": [
+    "Event maps now have a button to show your own location, so you can see where you are relative to the route or meetup point."
+  ],
   "releases": [
     {
       "version": "5.0.8",
