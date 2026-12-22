@@ -858,6 +858,9 @@ function applyLayerVisibility(m: maplibregl.Map, t: LayerToggleState): void {
   setVis("cleanup-routes-start", t.showGroupRoutes);
 }
 
+// Trash report dot radius by severity, shared by the map layer and its legend.
+const REPORT_DOT_RADIUS = { low: 4, medium: 7, high: 11 };
+
 function LegendToggle({
   checked,
   onChange,
@@ -4313,9 +4316,19 @@ export default function CampaignMap({
       id: "report-dots",
       type: "circle",
       source: "report-points",
+      layout: {
+        // Bigger piles draw on top.
+        "circle-sort-key": ["match", ["get", "severity"], "low", 1, "high", 3, 2],
+      },
       paint: {
-        // Matches contribution-dots' size so all point markers read as one consistent family.
-        "circle-radius": 6,
+        // Fill shows status, size shows severity.
+        "circle-radius": [
+          "match",
+          ["get", "severity"],
+          "low", REPORT_DOT_RADIUS.low,
+          "high", REPORT_DOT_RADIUS.high,
+          REPORT_DOT_RADIUS.medium,
+        ],
         "circle-color": ["match", ["get", "status"], ["scheduled", "in_progress"], "#a855f7", "#f97316"],
         "circle-opacity": 0.9,
         "circle-stroke-width": 1.5,
@@ -6703,7 +6716,20 @@ export default function CampaignMap({
                       <span className="w-2.5 h-2.5 rounded-full bg-orange-500 border border-orange-600 flex-shrink-0" />
                       <span className="w-2.5 h-2.5 rounded-full bg-purple-500 border border-purple-600 flex-shrink-0" />
                     </span>
-                    <span className="text-zinc-300">Report (open · claimed)</span>
+                    <span className="text-zinc-300 leading-tight">
+                      Report (open · claimed)
+                      <span className="mt-1 flex items-center gap-2.5 text-[11px] text-zinc-500">
+                        {(["low", "medium", "high"] as const).map((severity) => (
+                          <span key={severity} className="flex items-center gap-1 capitalize">
+                            <span
+                              className="rounded-full bg-orange-500 flex-shrink-0"
+                              style={{ width: REPORT_DOT_RADIUS[severity] * 2, height: REPORT_DOT_RADIUS[severity] * 2 }}
+                            />
+                            {severity}
+                          </span>
+                        ))}
+                      </span>
+                    </span>
                   </LegendToggle>
                   <LegendToggle checked={showPartners} onChange={setShowPartners}>
                     <span className="flex items-center gap-0.5 flex-shrink-0">

@@ -245,6 +245,14 @@ function RouteMap({
     );
     mapRef.current = m;
     if (interactive) m.addControl(new maplibregl.NavigationControl(), "top-right");
+    // Event maps get the same location toggle as a split event's map (PlannedRoutesMap).
+    // Tracking makes it a toggle: it follows the viewer until tapped off.
+    if (interactive && isEvent) {
+      m.addControl(
+        new maplibregl.GeolocateControl({ positionOptions: { enableHighAccuracy: true }, trackUserLocation: true }),
+        "top-right",
+      );
+    }
 
     const updateLogoScale = () => scaleLogo(logoRef.current, m, baseZoomRef);
 

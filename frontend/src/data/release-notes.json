@@ -1,5 +1,7 @@
 {
   "unreleased": [
+    "Event maps now have a button to show your own location, so you can see where you are relative to the route or meetup point.",
+    "Trash reports on the campaign map are now sized by severity, so you can spot the big ones at a glance.",
     "Choose whether you get partnership and marketing emails, and optionally add a phone number and the cities you're interested in. Change them any time in account settings."
   ],
   "releases": [
