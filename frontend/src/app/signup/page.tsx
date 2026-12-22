@@ -7,6 +7,9 @@ import { useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { isNativePlatform, isAndroidNative } from "@/lib/capacitor";
 import { acceptLegal } from "@/app/legal/actions";
+import { getContactPrefs, saveContactPrefs, type ContactPrefs, type ContactPrefsUpdate } from "@/lib/contactPrefs";
+import ContactSteps, { missingContactSteps } from "@/components/contact/ContactSteps";
+import { MarketingEmailsCheckbox } from "@/components/contact/ContactFields";
 import { applyAppleProfileName } from "@/lib/applyAppleProfileName";
 import { Card } from "@/components/ui/Card";
 import Spinner from "@/components/ui/Spinner";
@@ -18,12 +21,36 @@ function SignupForm() {
   const [password, setPassword] = useState("");
   const [username, setUsername] = useState("");
   const [agreedToLegal, setAgreedToLegal] = useState(false);
+  const [marketingEmails, setMarketingEmails] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [appleLoading, setAppleLoading] = useState(false);
   const [emailSent, setEmailSent] = useState(false);
   const appleSignupInFlight = useRef(false);
+  // Set once the account exists, while the optional questions are on screen.
+  const [contactPrefs, setContactPrefs] = useState<ContactPrefs | null>(null);
+  const [savingContact, setSavingContact] = useState(false);
+  const [contactError, setContactError] = useState<string | null>(null);
+
+  function leave() {
+    window.location.href = next && next.startsWith("/") ? next : "/campaigns";
+  }
+
+  async function finishContact(update: ContactPrefsUpdate, showSaveError: boolean) {
+    setSavingContact(true);
+    setContactError(null);
+    try {
+      await saveContactPrefs(update);
+    } catch (err) {
+      if (showSaveError) {
+        setContactError(err instanceof Error ? err.message : "Something went wrong. Please try again.");
+        setSavingContact(false);
+        return;
+      }
+    }
+    leave();
+  }
 
   async function handleSignup(e: React.FormEvent) {
     e.preventDefault();
@@ -34,7 +61,8 @@ function SignupForm() {
     const { data, error } = await supabase.auth.signUp({
       email,
       password,
-      options: { data: { username } },
+      // Kept on the account so the choice survives an email confirmation round trip.
+      options: { data: { username, marketing_emails: marketingEmails } },
     });
 
     if (error) {
@@ -43,13 +71,18 @@ function SignupForm() {
     } else if (data.session) {
       // Email confirmation disabled — user is immediately logged in
       await acceptLegal({ terms: true, privacy: true });
+      // Not worth blocking signup over: a failure leaves them opted out.
+      await saveContactPrefs({ source: "signup", marketing_emails: marketingEmails }).catch(() => {});
       const isNewSignup =
         !!data.session.user.last_sign_in_at &&
         Math.abs(new Date(data.session.user.last_sign_in_at).getTime() - new Date(data.session.user.created_at).getTime()) < 10000;
       if (next === "/partners/apply" && isNewSignup) {
         await supabase.schema("public").from("profiles").update({ is_business_only: true }).eq("id", data.session.user.id);
       }
-      window.location.href = next && next.startsWith("/") ? next : "/campaigns";
+      // Never block signup on the optional questions.
+      const prefs = await getContactPrefs().catch(() => null);
+      if (prefs && missingContactSteps(prefs).length > 0) setContactPrefs(prefs);
+      else leave();
     } else {
       // Email confirmation required — show check-your-email state
       setEmailSent(true);
@@ -145,6 +178,19 @@ function SignupForm() {
       provider: "apple",
       options: { redirectTo: callbackUrl.toString() },
     });
+  }
+
+  if (contactPrefs) {
+    return (
+      <ContactSteps
+        prefs={contactPrefs}
+        steps={missingContactSteps(contactPrefs)}
+        base={{ source: "signup", marketing_emails: marketingEmails }}
+        loading={savingContact}
+        error={contactError}
+        onDone={finishContact}
+      />
+    );
   }
 
   if (emailSent) {
@@ -271,6 +317,8 @@ function SignupForm() {
               .
             </span>
           </label>
+
+          <MarketingEmailsCheckbox checked={marketingEmails} onChange={setMarketingEmails} />
 
           <button
             type="submit"

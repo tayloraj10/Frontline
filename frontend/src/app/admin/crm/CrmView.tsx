@@ -3,16 +3,19 @@
 import { useState, useSyncExternalStore } from "react";
 import { ChoiceChips } from "@/components/ui/fields";
 import Spinner from "@/components/ui/Spinner";
+import NewslettersTab from "./NewslettersTab";
 import PeopleTab from "./PeopleTab";
 import PipelineTab from "./PipelineTab";
 import TasksTab from "./TasksTab";
 
-type Tab = "people" | "tasks" | "pipeline";
+type Tab = "people" | "tasks" | "pipeline" | "newsletters";
 
 const TABS: { value: Tab; label: string }[] = [
   { value: "people", label: "People" },
   { value: "tasks", label: "Follow-ups" },
   { value: "pipeline", label: "Pipeline" },
+  // Newsletters is built but on hold. To bring it back, add { value: "newsletters", label: "Newsletters" }.
+  // See dev-docs/newsletter-plan-2026-12-16.md.
 ];
 
 const noSubscribe = () => () => {};
@@ -25,7 +28,10 @@ export default function CrmView() {
 
 function CrmTabs() {
   // Remembered so that coming back from a person's page lands on the same tab.
-  const [tab, setTab] = useState<Tab>(() => (sessionStorage.getItem("crm.tab") as Tab) || "people");
+  // A stored tab that is no longer listed falls back to People.
+  const [tab, setTab] = useState<Tab>(
+    () => TABS.find((t) => t.value === sessionStorage.getItem("crm.tab"))?.value ?? "people"
+  );
   const choose = (next: Tab) => {
     sessionStorage.setItem("crm.tab", next);
     setTab(next);
@@ -37,6 +43,7 @@ function CrmTabs() {
       {tab === "people" && <PeopleTab />}
       {tab === "tasks" && <TasksTab />}
       {tab === "pipeline" && <PipelineTab />}
+      {tab === "newsletters" && <NewslettersTab />}
     </div>
   );
 }

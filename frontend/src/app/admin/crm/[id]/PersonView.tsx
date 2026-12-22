@@ -34,7 +34,7 @@ export default function PersonView({ id }: { id: string }) {
 
   if (!data) return error ? <p className="text-sm text-red-400">{error}</p> : <Spinner />;
 
-  const { person, groups, contributions, plus, timeline, notes, tasks, deals } = data;
+  const { person, groups, contributions, plus, timeline, notes, tasks, deals, markets } = data;
   const post = (path: string, body: unknown) => run(() => crmFetch(`/people/${id}/${path}`, "POST", body));
   const remove = (what: string, path: string) =>
     setConfirm({ title: `Delete ${what}?`, message: "This cannot be undone.", action: () => run(() => crmFetch(path, "DELETE")) });
@@ -89,6 +89,9 @@ export default function PersonView({ id }: { id: string }) {
             <StatTile value={shortDate(person.last_active_at)} label="Last active" />
           </div>
           <div className="mt-3 flex flex-col gap-1 text-sm text-zinc-400">
+            <p>Partnership emails: {person.marketing_opt_in ? "Opted in" : "Not opted in"}</p>
+            {person.phone && <p>Phone: {person.phone}</p>}
+            {!!person.market_ids.length && <p>Markets: {markets.filter((m) => person.market_ids.includes(m.id)).map((m) => m.name).join(", ")}</p>}
             {person.home_area && <p>Home area: {person.home_area}</p>}
             {!!person.interests.length && <p>Interests: {labelFor(INTERESTS, person.interests)}</p>}
             {!!person.usage_reasons.length && <p>Uses the app for: {labelFor(USAGE_REASONS, person.usage_reasons)}</p>}

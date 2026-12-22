@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.routes.upload import delete_r2_objects_batch
 from app.core.config import settings
 from app.db.database import get_db
+from app.services import resend_marketing
 
 router = APIRouter(prefix="/account", tags=["account"])
 
@@ -57,6 +58,13 @@ async def delete_account(user_id: UUID, db: AsyncSession = Depends(get_db)):
         text("SELECT photo_url FROM cleanup_event_photos WHERE user_id = :id"), {"id": uid}
     )
     event_photo_urls = [r.photo_url for r in photo_rows.fetchall() if r.photo_url]
+
+    # Read before the data goes: the prefs row cascades with the profile.
+    resend_email = None
+    if (await db.execute(text("SELECT to_regclass('public.user_contact_prefs')"))).scalar():
+        resend_email = (
+            await db.execute(text("SELECT resend_email FROM user_contact_prefs WHERE user_id = :id"), {"id": uid})
+        ).scalar()
 
     try:
         await db.execute(text("DELETE FROM cleanup_event_photos WHERE user_id = :id"), {"id": uid})
@@ -150,6 +158,9 @@ async def delete_account(user_id: UUID, db: AsyncSession = Depends(get_db)):
     except Exception:
         await db.rollback()
         raise HTTPException(status_code=500, detail="Failed to delete account data. Please try again.")
+
+    if resend_email:
+        await resend_marketing.delete_contact(resend_email)
 
     r2_keys = [u for u in [avatar_url, *contrib_photo_urls, *cleanup_image_urls, *event_photo_urls] if u]
     r2_errors = delete_r2_objects_batch(r2_keys) if r2_keys else []

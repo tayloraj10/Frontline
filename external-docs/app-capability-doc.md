@@ -21,7 +21,8 @@ Last updated: 2026-09-13.
 - View own or any user's public profile at `/users/[username]`.
 - View global leaderboard (`/leaderboard`), including a banner for whoever holds the longest active weekly cleanup streak (ties show everyone).
 - See any user's weekly cleanup streak on their profile (the goal progress and actions stay own-profile only).
-- **Legal re-acceptance gate exists but is currently disabled** — `LEGAL_GATE_ENABLED = false` in `LegalGate.tsx`. When on, it blocks existing/OAuth/stale-version users with a full-screen re-accept modal.
+- **Legal re-acceptance:** when the Terms or Privacy Policy version changes, signed-in users get a full-screen popup to accept before continuing. The popup includes the partnership emails checkbox (on by default, never turned back on for someone who turned it off), and a short "What's changed" summary of each updated document (when one has been written). After either kind of update come optional questions for whatever is missing, one screen each with its own Skip: cities (markets) first, then phone number. New accounts get the same questions right after signup, with "Review our" wording and no "What's changed" note.
+- **Emails and contact** (`/settings/account`, also a checkbox at signup): partnership and marketing emails on or off, optional phone number with a separate unchecked box allowing texts (no texts are sent yet), and markets (New York City for now).
 
 ### Campaigns & Territory Gameplay
 - Browse the campaign map (`/campaigns/[slug]`): territory claims, active campaign events ("hotspots"), stats bar, individual + group leaderboard tabs, live activity feed, personal "Mine" tab.
@@ -140,7 +141,7 @@ Stepped, mobile-first guides (`components/walkthrough/`, registry `src/walkthrou
 On the campaign map: an "Admin controls" dialog to create timed campaign events by picking an area directly on the map, toggle an NYC-neighborhoods overlay (trash-war only), and dismiss timed events.
 
 CRM (a tab in the Admin Panel, `/admin?tab=crm`):
-- People: every app user plus outside contacts, with search, filters, sort, saved filters, "Copy emails" and "Download CSV" (each export is logged). No email is sent from the app.
+- People: every app user plus outside contacts, with search, filters, sort, saved filters, "Copy emails" and "Download CSV" (each export is logged). Copy and CSV leave out app users who have not opted in to emails. Filters include market and email opt-in.
 - Person page: app activity (contributions, points, groups, last active, Plus, timeline), tags, organization, type, notes, follow-ups and deals.
 - Follow-ups: open tasks across everyone, soonest first.
 - Pipeline: funding, sponsor and partner boards with stages from lead to committed or declined.
@@ -171,7 +172,6 @@ Site admins implicitly inherit every group-admin and business-admin capability a
 - **Recompute of historical `contributions.value`** if bag/pound point constants change is not built — deferred pending a planned "engine-admin-changes" effort to centralize scoring constants (see `dev-docs/dev-backlog-2026-07-24.md` #8 Part B).
 - **Business self-service for multiple admins per business** doesn't exist — currently admin-only via `BusinessAdminsManager`.
 - **No redemption-history detail for business owners** — dashboard shows only a raw redemption count per offer, not who/when.
-- **Legal re-acceptance gate is built but switched off** (`LEGAL_GATE_ENABLED = false`).
 - **NYC borough stats outline layer is built and toggleable in code, but non-functional in prod** — `nyc_borough` geo units (5 boroughs, trimmed of small Jamaica Bay / Pelham Bay islets) are only seeded in local dev (via `POST /admin/geo-units/nyc_borough/reload`), not the prod DB, so the Borough toggle (part of the new Geographic Stats group, `trash-war` only) will show an empty layer in prod until that data load happens. Zip/Postcode and Neighborhood stats toggles are unaffected (`nyc_neighborhood` and `zip`/`uk_postcode_district` geo units are already in prod).
 
 - **Frontline Plus perks (admin preview)**: gold name, avatar ring and Plus badge on the profile, monthly recap with a shareable image card, 2x earning caps on sponsored cleanups, early access to new features, and a 48-hour head start on newly funded sponsored sites. Groups get a gold name, avatar ring and Plus badge on their page, the groups list and leaderboards, a head start on new sponsored areas, a higher per-pool earning cap, and an "Open to sponsors" option that adds a Support button to the group page so anyone can fund the group directly (reviewed and paid out by Frontline). Gear and rewards for Plus are listed as coming soon. Plus members also get a Plus pill beside their name on leaderboards and event attendee lists.

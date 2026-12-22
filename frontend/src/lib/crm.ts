@@ -1,9 +1,9 @@
 // Admin CRM: types, API calls and list filtering. The backend (app/api/routes/crm.py) is admin only.
 import { createClient } from "@/lib/supabase/client";
 
-const API = `${process.env.NEXT_PUBLIC_FASTAPI_URL ?? "http://localhost:8000"}/api/crm`;
+const API = `${process.env.NEXT_PUBLIC_FASTAPI_URL ?? "http://localhost:8000"}/api`;
 
-export async function crmFetch<T>(path: string, method = "GET", body?: unknown): Promise<T> {
+async function adminFetch<T>(path: string, method: string, body: unknown): Promise<T> {
   const { data } = await createClient().auth.getSession();
   const res = await fetch(`${API}${path}`, {
     method,
@@ -20,6 +20,12 @@ export async function crmFetch<T>(path: string, method = "GET", body?: unknown):
   }
   return res.json();
 }
+
+export const crmFetch = <T>(path: string, method = "GET", body?: unknown) =>
+  adminFetch<T>(`/crm${path}`, method, body);
+
+export const newsletterFetch = <T>(path: string, method = "GET", body?: unknown) =>
+  adminFetch<T>(`/newsletters${path}`, method, body);
 
 export interface Person {
   id: string;
@@ -43,6 +49,9 @@ export interface Person {
   organization: string | null;
   contact_type: string | null;
   tags: string[];
+  marketing_opt_in: boolean;
+  phone: string | null;
+  market_ids: string[];
 }
 
 export interface Named {
@@ -54,6 +63,7 @@ export interface PeopleResponse {
   people: Person[];
   groups: Named[];
   campaigns: Named[];
+  markets: Named[];
 }
 
 export interface Task {
@@ -95,6 +105,7 @@ export interface Deal {
 
 export interface PersonDetail {
   person: Person;
+  markets: Named[];
   groups: { id: string; name: string; slug: string; role: string; joined_at: string }[];
   contributions: { campaign: string; type: string; count: number; total: number }[];
   plus: { status: string; current_period_end: string | null } | null;
@@ -124,6 +135,8 @@ export interface Filters {
   interest: string;
   reason: string;
   homeArea: string;
+  market: string;
+  optIn: "" | "yes" | "no";
   minContributions: string;
   minPoints: string;
   joinedAfter: string;
@@ -143,6 +156,8 @@ export const DEFAULT_FILTERS: Filters = {
   interest: "",
   reason: "",
   homeArea: "",
+  market: "",
+  optIn: "",
   minContributions: "",
   minPoints: "",
   joinedAfter: "",
@@ -171,6 +186,9 @@ export function filterPeople(people: Person[], f: Filters): Person[] {
     if (f.interest && !p.interests.includes(f.interest)) return false;
     if (f.reason && !p.usage_reasons.includes(f.reason)) return false;
     if (area && !p.home_area?.toLowerCase().includes(area)) return false;
+    if (f.market && !p.market_ids.includes(f.market)) return false;
+    // Opt-in is something app users choose; outside contacts are on neither side of it.
+    if (f.optIn && !(p.user_id && p.marketing_opt_in === (f.optIn === "yes"))) return false;
     if (f.minContributions && p.contribution_count < Number(f.minContributions)) return false;
     if (f.minPoints && p.points < Number(f.minPoints)) return false;
     if (f.joinedAfter && p.joined_at.slice(0, 10) < f.joinedAfter) return false;
@@ -192,18 +210,24 @@ export function filterPeople(people: Person[], f: Filters): Person[] {
   return matches.sort(compare[f.sort]);
 }
 
-export function toCsv(people: Person[], groups: Named[]): string {
+/** Who an email export may include: app users who opted in, and outside contacts added by hand. */
+export const canEmail = (p: Person) => !!p.email && (!p.user_id || p.marketing_opt_in);
+
+export function toCsv(people: Person[], groups: Named[], markets: Named[]): string {
   const groupName = new Map(groups.map((g) => [g.id, g.name]));
+  const marketName = new Map(markets.map((m) => [m.id, m.name]));
   // Names are user-written: quote every cell and defuse anything a spreadsheet would run as a formula.
   const cell = (v: unknown) => {
     const s = String(v ?? "");
     return `"${(/^[=+\-@\t\r]/.test(s) ? `'${s}` : s).replaceAll('"', '""')}"`;
   };
-  const header = ["Name", "Username", "Email", "Organization", "Type", "Tags", "Groups", "Contributions", "Points", "Joined", "Last active"];
+  const header = ["Name", "Username", "Email", "Phone", "Markets", "Organization", "Type", "Tags", "Groups", "Contributions", "Points", "Joined", "Last active"];
   const rows = people.map((p) => [
     p.name,
     p.username,
     p.email,
+    p.phone,
+    p.market_ids.map((id) => marketName.get(id)).join("; "),
     p.organization,
     p.contact_type,
     p.tags.join("; "),
@@ -224,3 +248,26 @@ export function shortDate(value: string | null): string {
 }
 
 export const money = (cents: number) => `$${(cents / 100).toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
+
+export interface Newsletter {
+  id: string;
+  subject: string;
+  body: string;
+  image_url: string | null;
+  pdf_url: string | null;
+  market_id: string | null;
+  market_name: string | null;
+  status: "draft" | "sending" | "sent" | "failed";
+  recipient_count: number | null;
+  sent_at: string | null;
+  sent_by_name: string | null;
+  error: string | null;
+  updated_at: string;
+}
+
+export interface NewslettersResponse {
+  newsletters: Newsletter[];
+  audiences: { market_id: string | null; name: string; count: number }[];
+  missing_config: string[];
+  pending: number;
+}

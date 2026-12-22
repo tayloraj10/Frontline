@@ -1,12 +1,16 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { acceptLegal } from "@/app/legal/actions";
 import BackButton from "@/components/ui/BackButton";
 import TermsContent from "@/components/legal/TermsContent";
 import PrivacyContent from "@/components/legal/PrivacyContent";
-import { CURRENT_TERMS_VERSION, CURRENT_PRIVACY_VERSION, formatLegalVersion } from "@/lib/legal";
+import { MarketingEmailsCheckbox } from "@/components/contact/ContactFields";
+import ContactSteps, { missingContactSteps, type ContactStep } from "@/components/contact/ContactSteps";
+import { getContactPrefs, saveContactPrefs, type ContactPrefs, type ContactPrefsUpdate } from "@/lib/contactPrefs";
+import { createClient } from "@/lib/supabase/client";
+import { CURRENT_TERMS_VERSION, CURRENT_PRIVACY_VERSION, formatLegalVersion, LEGAL_CHANGES } from "@/lib/legal";
 
 type DocKey = "terms" | "privacy";
 type View = "list" | DocKey;
@@ -24,9 +28,11 @@ const DOC_VERSION: Record<DocKey, string> = {
 export default function LegalAcceptForm({
   needsTerms,
   needsPrivacy,
+  returning,
 }: {
   needsTerms: boolean;
   needsPrivacy: boolean;
+  returning: boolean;
 }) {
   const router = useRouter();
   const [view, setView] = useState<View>("list");
@@ -37,22 +43,68 @@ export default function LegalAcceptForm({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // The email choice and the optional questions come with any document update.
+  const [prefs, setPrefs] = useState<ContactPrefs | null>(null);
+  const [prefsLoading, setPrefsLoading] = useState(true);
+  const [emails, setEmails] = useState(true);
+  // The optional questions still to ask, one per screen.
+  const [steps, setSteps] = useState<ContactStep[]>([]);
+
+  useEffect(() => {
+    Promise.all([getContactPrefs(), createClient().auth.getSession()])
+      .then(([p, { data }]) => {
+        setPrefs(p);
+        // Never re-enable someone who turned it off. Before the first answer, default to on
+        // unless they unchecked the box on the signup form.
+        setEmails(p.asked ? p.marketing_emails : data.session?.user.user_metadata?.marketing_emails !== false);
+      })
+      // Preferences must never block accepting the documents.
+      .catch(() => {})
+      .finally(() => setPrefsLoading(false));
+  }, []);
+
   const docs: DocKey[] = [
     ...(needsTerms ? (["terms"] as const) : []),
     ...(needsPrivacy ? (["privacy"] as const) : []),
   ];
   const allAccepted = docs.every((doc) => accepted[doc]);
+  const changed = returning ? docs.filter((doc) => LEGAL_CHANGES[doc]) : [];
 
-  async function handleAccept() {
+  async function finish(update?: ContactPrefsUpdate, showSaveError = false) {
     setLoading(true);
     setError(null);
     try {
+      if (update) {
+        try {
+          await saveContactPrefs(update);
+        } catch (err) {
+          if (showSaveError) {
+            setError(err instanceof Error ? err.message : "Something went wrong. Please try again.");
+            setLoading(false);
+            return;
+          }
+        }
+      }
       await acceptLegal({ terms: needsTerms, privacy: needsPrivacy });
       router.refresh();
     } catch {
       setError("Something went wrong. Please try again.");
       setLoading(false);
     }
+  }
+
+  const base: ContactPrefsUpdate = { source: "popup", marketing_emails: emails };
+
+  function handleContinue() {
+    const missing = prefs ? missingContactSteps(prefs) : [];
+    if (missing.length > 0) setSteps(missing);
+    else finish(prefs ? base : undefined);
+  }
+
+  if (prefs && steps.length > 0) {
+    return (
+      <ContactSteps prefs={prefs} steps={steps} base={base} loading={loading} error={error} onDone={finish} />
+    );
   }
 
   if (view !== "list") {
@@ -94,17 +146,31 @@ export default function LegalAcceptForm({
   }
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-zinc-950/95 backdrop-blur-sm px-6">
-      <div className="w-full max-w-sm space-y-5 bg-zinc-900 rounded-[20px] p-6 shadow-elevation-4">
+    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-zinc-950/95 backdrop-blur-sm px-6 py-10">
+      <div className="w-full max-w-sm max-h-full overflow-y-auto space-y-5 bg-zinc-900 rounded-[20px] p-6 shadow-elevation-4">
         <div className="space-y-2 text-center">
           <p className="text-3xl">📋</p>
           <h1 className="font-display font-extrabold text-xl  text-zinc-100">
-            We've updated our {docs.map((doc) => DOC_LABEL[doc]).join(" and ")}
+            {returning ? "We\u2019ve updated our" : "Review our"} {docs.map((doc) => DOC_LABEL[doc]).join(" and ")}
           </h1>
           <p className="text-zinc-400 text-sm leading-relaxed">
-            Please review and accept the following to continue using Frontline.
+            {returning
+              ? "Please review and accept the following to continue using Frontline."
+              : "Please review and accept the following to get started."}
           </p>
         </div>
+
+        {changed.length > 0 && (
+          <div className="rounded-lg bg-zinc-800 px-4 py-3 space-y-2">
+            <p className="text-sm font-semibold text-zinc-200">What&apos;s changed</p>
+            {changed.map((doc) => (
+              <p key={doc} className="text-xs text-zinc-400 leading-relaxed">
+                <span className="font-semibold text-zinc-300">{DOC_LABEL[doc]}: </span>
+                {LEGAL_CHANGES[doc]}
+              </p>
+            ))}
+          </div>
+        )}
 
         <div className="space-y-2">
           {docs.map((doc) => (
@@ -127,11 +193,13 @@ export default function LegalAcceptForm({
           ))}
         </div>
 
+        {prefs && <MarketingEmailsCheckbox checked={emails} onChange={setEmails} />}
+
         {error && <p className="text-red-400 text-sm text-center">{error}</p>}
 
         <button
-          onClick={handleAccept}
-          disabled={!allAccepted || loading}
+          onClick={handleContinue}
+          disabled={!allAccepted || loading || prefsLoading}
           className="w-full py-4 bg-zinc-100 hover:bg-white active:bg-white active:scale-[0.98] disabled:active:scale-100 disabled:opacity-50 disabled:cursor-not-allowed text-zinc-900 font-bold text-base rounded-full transition-[background-color,transform] duration-150 touch-manipulation"
         >
           {loading ? "Saving…" : "Continue"}

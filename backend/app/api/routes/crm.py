@@ -42,6 +42,9 @@ report AS (
 ),
 membership AS (
     SELECT user_id, array_agg(group_id) AS group_ids FROM group_members GROUP BY user_id
+),
+picked AS (
+    SELECT user_id, array_agg(market_id) AS market_ids FROM user_markets GROUP BY user_id
 )
 SELECT p.id AS id, p.id AS user_id, cc.id AS contact_id,
        COALESCE(NULLIF(p.display_name, ''), p.username) AS name, p.username, u.email, p.avatar_url,
@@ -51,7 +54,9 @@ SELECT p.id AS id, p.id AS user_id, cc.id AS contact_id,
        p.home_area, p.interests, p.usage_reasons,
        COALESCE(membership.group_ids, '{}') AS group_ids,
        contrib.campaign_ids AS contribution_campaign_ids, rsvp.campaign_ids AS rsvp_campaign_ids,
-       cc.organization, cc.contact_type, COALESCE(cc.tags, '{}') AS tags
+       cc.organization, cc.contact_type, COALESCE(cc.tags, '{}') AS tags,
+       COALESCE(prefs.marketing_emails AND u.email_confirmed_at IS NOT NULL, false) AS marketing_opt_in,
+       prefs.phone, COALESCE(picked.market_ids, '{}') AS market_ids
 FROM profiles p
 JOIN auth.users u ON u.id = p.id
 LEFT JOIN crm_contacts cc ON cc.user_id = p.id
@@ -59,12 +64,14 @@ LEFT JOIN contrib ON contrib.user_id = p.id
 LEFT JOIN rsvp ON rsvp.user_id = p.id
 LEFT JOIN report ON report.user_id = p.id
 LEFT JOIN membership ON membership.user_id = p.id
+LEFT JOIN user_contact_prefs prefs ON prefs.user_id = p.id
+LEFT JOIN picked ON picked.user_id = p.id
 WHERE CAST(:person_id AS uuid) IS NULL OR p.id = CAST(:person_id AS uuid)
 UNION ALL
 SELECT cc.id, NULL, cc.id, COALESCE(cc.name, cc.email), NULL, cc.email, NULL,
        0, 0, 0, 0, cc.created_at, NULL,
        NULL, '{}', '{}', '{}', NULL, NULL,
-       cc.organization, cc.contact_type, cc.tags
+       cc.organization, cc.contact_type, cc.tags, false, NULL, '{}'
 FROM crm_contacts cc
 WHERE cc.user_id IS NULL AND (CAST(:person_id AS uuid) IS NULL OR cc.id = CAST(:person_id AS uuid))
 """
@@ -77,7 +84,7 @@ def _person(row) -> dict:
     data["campaign_ids"] = sorted(str(c) for c in campaign_ids)
     for key in ("points", "spendable_points", "contribution_value"):
         data[key] = float(data[key] or 0)
-    for key in ("group_ids", "interests", "usage_reasons", "tags"):
+    for key in ("group_ids", "interests", "usage_reasons", "tags", "market_ids"):
         data[key] = list(data[key] or [])
     return data
 
@@ -209,6 +216,7 @@ async def list_people(db: AsyncSession = Depends(get_db)):
         "people": people,
         "groups": await _rows(db, "SELECT id, name FROM groups ORDER BY name"),
         "campaigns": await _rows(db, "SELECT id, title AS name FROM campaigns ORDER BY title"),
+        "markets": await _rows(db, "SELECT id, name FROM markets ORDER BY name"),
     }
 
 
@@ -313,7 +321,8 @@ async def get_person(person_id: UUID, db: AsyncSession = Depends(get_db)):
         WHERE contact_id = CAST(:cid AS uuid) ORDER BY created_at
     """, params)
     return {"person": person, "groups": groups, "contributions": by_campaign, "plus": plus[0] if plus else None,
-            "timeline": timeline, "notes": notes, "tasks": tasks, "deals": deals}
+            "timeline": timeline, "notes": notes, "tasks": tasks, "deals": deals,
+            "markets": await _rows(db, "SELECT id, name FROM markets ORDER BY name")}
 
 
 @router.patch("/people/{person_id}")
