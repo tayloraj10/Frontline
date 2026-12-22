@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Button from "@/components/ui/Button";
+import { cn } from "@/lib/cn";
 import { ContactFields, MarketingEmailsCheckbox, type ContactValues } from "@/components/contact/ContactFields";
 import { getContactPrefs, saveContactPrefs, type ContactPrefs } from "@/lib/contactPrefs";
 
@@ -45,10 +46,24 @@ export default function ContactSettings() {
     setSaving(false);
   }
 
+  // Compared against what the server last returned, so the button only lights up when something differs.
+  const dirty =
+    !!prefs &&
+    (emails !== prefs.marketing_emails ||
+      contact.phone.trim() !== (prefs.phone ?? "") ||
+      [...contact.marketIds].sort().join() !== [...prefs.market_ids].sort().join());
+
   if (!prefs) return <p className="text-sm text-zinc-500">{error ?? "Loading…"}</p>;
 
   return (
-    <div className="space-y-4">
+    <div
+      className={cn(
+        "space-y-4 rounded-2xl border p-4 transition-[border-color,box-shadow] duration-150",
+        dirty
+          ? "border-orange-400 shadow-[0_0_18px_rgba(251,146,60,0.35)]"
+          : "border-transparent"
+      )}
+    >
       <MarketingEmailsCheckbox
         checked={emails}
         onChange={(v) => {
@@ -65,9 +80,17 @@ export default function ContactSettings() {
         }}
       />
       {error && <p className="text-sm text-red-400">{error}</p>}
-      <Button variant="secondary" onClick={handleSave} loading={saving}>
-        {saved ? "Saved ✓" : "Save"}
-      </Button>
+      <div className="flex items-center gap-3">
+        <Button
+          variant={dirty ? "attention" : "secondary"}
+          onClick={handleSave}
+          loading={saving}
+          disabled={!dirty && !saving}
+        >
+          {saving ? "Saving…" : saved && !dirty ? "Saved ✓" : "Save changes"}
+        </Button>
+        {dirty && !saving && <p className="text-xs font-semibold text-orange-300">Tap Save to keep your changes.</p>}
+      </div>
     </div>
   );
 }

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { acceptLegal } from "@/app/legal/actions";
 import BackButton from "@/components/ui/BackButton";
+import Spinner from "@/components/ui/Spinner";
 import TermsContent from "@/components/legal/TermsContent";
 import PrivacyContent from "@/components/legal/PrivacyContent";
 import { MarketingEmailsCheckbox } from "@/components/contact/ContactFields";
@@ -42,6 +43,7 @@ export default function LegalAcceptForm({
   });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [saveFailed, setSaveFailed] = useState(false);
 
   // The email choice and the optional questions come with any document update.
   const [prefs, setPrefs] = useState<ContactPrefs | null>(null);
@@ -70,7 +72,7 @@ export default function LegalAcceptForm({
   const allAccepted = docs.every((doc) => accepted[doc]);
   const changed = returning ? docs.filter((doc) => LEGAL_CHANGES[doc]) : [];
 
-  async function finish(update?: ContactPrefsUpdate, showSaveError = false) {
+  async function finish(update?: ContactPrefsUpdate) {
     setLoading(true);
     setError(null);
     try {
@@ -78,8 +80,16 @@ export default function LegalAcceptForm({
         try {
           await saveContactPrefs(update);
         } catch (err) {
-          if (showSaveError) {
-            setError(err instanceof Error ? err.message : "Something went wrong. Please try again.");
+          // Say so and let them retry. A rejected answer (such as a bad phone number) always stops here.
+          // If a retry fails again for any other reason, don't hold them out of the app over preferences.
+          const rejected = (err as { status?: number }).status === 422;
+          if (rejected || !saveFailed) {
+            setSaveFailed(true);
+            setError(
+              err instanceof Error && rejected
+                ? err.message
+                : "We couldn't save your email and contact choices. Tap again to retry."
+            );
             setLoading(false);
             return;
           }
@@ -200,8 +210,9 @@ export default function LegalAcceptForm({
         <button
           onClick={handleContinue}
           disabled={!allAccepted || loading || prefsLoading}
-          className="w-full py-4 bg-zinc-100 hover:bg-white active:bg-white active:scale-[0.98] disabled:active:scale-100 disabled:opacity-50 disabled:cursor-not-allowed text-zinc-900 font-bold text-base rounded-full transition-[background-color,transform] duration-150 touch-manipulation"
+          className="w-full inline-flex items-center justify-center gap-2 py-4 bg-zinc-100 hover:bg-white active:bg-white active:scale-[0.98] disabled:active:scale-100 disabled:opacity-50 disabled:cursor-not-allowed text-zinc-900 font-bold text-base rounded-full transition-[background-color,transform] duration-150 touch-manipulation"
         >
+          {loading && <Spinner />}
           {loading ? "Saving…" : "Continue"}
         </button>
       </div>

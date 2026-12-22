@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { ContactFields, type ContactValues } from "./ContactFields";
+import Spinner from "@/components/ui/Spinner";
 import { cn } from "@/lib/cn";
 import type { ContactPrefs, ContactPrefsUpdate } from "@/lib/contactPrefs";
 
@@ -35,7 +36,7 @@ export default function ContactSteps({
   base: ContactPrefsUpdate;
   loading: boolean;
   error: string | null;
-  onDone: (update: ContactPrefsUpdate, showSaveError: boolean) => void;
+  onDone: (update: ContactPrefsUpdate) => void;
 }) {
   const [index, setIndex] = useState(0);
   const [contact, setContact] = useState<ContactValues>({
@@ -57,15 +58,12 @@ export default function ContactSteps({
       setIndex(index + 1);
       return;
     }
-    onDone(
-      {
-        ...base,
-        ...(values.phone.trim() ? { phone: values.phone } : {}),
-        market_ids: values.marketIds,
-        prompted: true,
-      },
-      !skipped
-    );
+    onDone({
+      ...base,
+      ...(values.phone.trim() ? { phone: values.phone } : {}),
+      market_ids: values.marketIds,
+      prompted: true,
+    });
   }
 
   return (
@@ -89,8 +87,9 @@ export default function ContactSteps({
           <button
             onClick={() => advance(false)}
             disabled={loading}
-            className="w-full py-4 bg-zinc-100 hover:bg-white active:bg-white active:scale-[0.98] disabled:opacity-50 text-zinc-900 font-bold text-base rounded-full transition-[background-color,transform] duration-150 touch-manipulation"
+            className="w-full inline-flex items-center justify-center gap-2 py-4 bg-zinc-100 hover:bg-white active:bg-white active:scale-[0.98] disabled:opacity-50 text-zinc-900 font-bold text-base rounded-full transition-[background-color,transform] duration-150 touch-manipulation"
           >
+            {loading && <Spinner />}
             {loading ? "Saving…" : "Save and continue"}
           </button>
           <button

@@ -9,6 +9,9 @@ const VARIANT_CLASS = {
   destructive: "bg-red-500/15 text-red-400 border border-red-500/20 hover:bg-red-500/25",
   accent: "bg-sky-500/15 text-sky-200 border border-sky-400/30 hover:bg-sky-500/25",
   ghost: "text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/60",
+  /** A save button with changes waiting on it. */
+  attention:
+    "bg-orange-500 text-orange-950 hover:bg-orange-400 ring-2 ring-orange-300/70 shadow-[0_0_18px_rgba(251,146,60,0.6)]",
 } as const;
 
 export type ButtonVariant = keyof typeof VARIANT_CLASS;

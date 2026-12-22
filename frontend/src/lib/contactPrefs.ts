@@ -34,7 +34,9 @@ async function request(body?: ContactPrefsUpdate): Promise<ContactPrefs> {
   });
   if (!res.ok) {
     const detail = (await res.json().catch(() => null))?.detail;
-    throw new Error(typeof detail === "string" ? detail : "Something went wrong. Please try again.");
+    throw Object.assign(new Error(typeof detail === "string" ? detail : "Something went wrong. Please try again."), {
+      status: res.status,
+    });
   }
   return res.json();
 }
