@@ -11,7 +11,8 @@ import { getContactPrefs, saveContactPrefs, type ContactPrefs, type ContactPrefs
 import ContactSteps, { missingContactSteps } from "@/components/contact/ContactSteps";
 import { MarketingEmailsCheckbox } from "@/components/contact/ContactFields";
 import { applyAppleProfileName } from "@/lib/applyAppleProfileName";
-import { Card } from "@/components/ui/Card";
+import { Card } from "@/components/ui/Card";
+
 import Spinner from "@/components/ui/Spinner";
 
 function SignupForm() {
@@ -31,20 +32,29 @@ function SignupForm() {
   // Set once the account exists, while the optional questions are on screen.
   const [contactPrefs, setContactPrefs] = useState<ContactPrefs | null>(null);
   const [savingContact, setSavingContact] = useState(false);
+  const [contactSaveFailed, setContactSaveFailed] = useState(false);
   const [contactError, setContactError] = useState<string | null>(null);
 
   function leave() {
     window.location.href = next && next.startsWith("/") ? next : "/campaigns";
   }
 
-  async function finishContact(update: ContactPrefsUpdate, showSaveError: boolean) {
+  async function finishContact(update: ContactPrefsUpdate) {
     setSavingContact(true);
     setContactError(null);
     try {
       await saveContactPrefs(update);
     } catch (err) {
-      if (showSaveError) {
-        setContactError(err instanceof Error ? err.message : "Something went wrong. Please try again.");
+      // Say so and let them retry. A rejected answer (such as a bad phone number) always stops here.
+      // If a retry fails again for any other reason, don't hold them out of the app over preferences.
+      const rejected = (err as { status?: number }).status === 422;
+      if (rejected || !contactSaveFailed) {
+        setContactSaveFailed(true);
+        setContactError(
+          err instanceof Error && rejected
+            ? err.message
+            : "We couldn't save your email and contact choices. Tap again to retry."
+        );
         setSavingContact(false);
         return;
       }
