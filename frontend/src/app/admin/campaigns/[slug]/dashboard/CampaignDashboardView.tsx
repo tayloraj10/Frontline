@@ -199,7 +199,7 @@ export default function CampaignDashboardView({
   fastapiUrl: string;
 }) {
   const [statsWindow, setStatsWindow] = useState<StatsWindow>({ interval: "month", anchor: new Date() });
-  const [exporting, setExporting] = useState(false);
+  const [exporting, setExporting] = useState<"full" | "funder" | null>(null);
 
   const overview = useDashboardFetch<OverviewData>(fastapiUrl, campaignId, "overview", statsWindow, viewerUserId);
   const cleanups = useDashboardFetch<CleanupsData>(fastapiUrl, campaignId, "cleanups", statsWindow, viewerUserId);
@@ -209,17 +209,17 @@ export default function CampaignDashboardView({
   const trashReports = useDashboardFetch<TrashReportsData>(fastapiUrl, campaignId, "trash-reports", statsWindow, viewerUserId);
   const partners = useDashboardFetch<PartnersData>(fastapiUrl, campaignId, "partners", statsWindow, viewerUserId);
 
-  async function handleExportPdf() {
-    setExporting(true);
+  async function handleExportPdf(variant: "full" | "funder") {
+    setExporting(variant);
     try {
-      const params = new URLSearchParams({ ...statsWindowParams(statsWindow), viewer_user_id: viewerUserId });
+      const params = new URLSearchParams({ ...statsWindowParams(statsWindow), viewer_user_id: viewerUserId, variant });
       const res = await fetch(`${fastapiUrl}/api/campaigns/${campaignId}/dashboard/export.pdf?${params}`);
       if (!res.ok) throw new Error("export failed");
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `${campaignSlug}-report-${new Date().toISOString().slice(0, 10)}.pdf`;
+      a.download = `${campaignSlug}-${variant === "funder" ? "impact-report" : "report"}-${new Date().toISOString().slice(0, 10)}.pdf`;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -227,7 +227,7 @@ export default function CampaignDashboardView({
     } catch {
       alert("Couldn't generate the PDF report. Try again later.");
     } finally {
-      setExporting(false);
+      setExporting(null);
     }
   }
 
@@ -235,13 +235,18 @@ export default function CampaignDashboardView({
     <div>
       <div className="mb-6 flex items-center justify-between gap-3 flex-wrap">
         <IntervalPicker window={statsWindow} onChange={setStatsWindow} />
-        <button
-          onClick={handleExportPdf}
-          disabled={exporting}
-          className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-emerald-700/60 bg-emerald-900/40 text-emerald-300 hover:bg-emerald-900/60 transition-colors disabled:opacity-50 touch-manipulation"
-        >
-          {exporting ? "Generating…" : "Export PDF Report"}
-        </button>
+        <div className="flex gap-2 flex-wrap">
+          {(["funder", "full"] as const).map((variant) => (
+            <button
+              key={variant}
+              onClick={() => handleExportPdf(variant)}
+              disabled={exporting !== null}
+              className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-emerald-700/60 bg-emerald-900/40 text-emerald-300 hover:bg-emerald-900/60 transition-colors disabled:opacity-50 touch-manipulation"
+            >
+              {exporting === variant ? "Generating…" : variant === "funder" ? "Export Funder PDF" : "Export Full PDF"}
+            </button>
+          ))}
+        </div>
       </div>
 
       <Section title="Overview">
