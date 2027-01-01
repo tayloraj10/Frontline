@@ -583,6 +583,12 @@ function CampaignsTab({ campaigns, setCampaigns }: {
                 >
                   Dashboard →
                 </Link>
+                <Link
+                  href={`/admin/campaigns/${c.slug}/photos`}
+                  className="block text-center text-xs font-medium text-emerald-400 hover:text-emerald-300 active:text-emerald-500 transition-colors duration-150 pt-2 border-t border-zinc-800/60"
+                >
+                  Photos →
+                </Link>
               </div>
             ))}
           </div>
@@ -636,6 +642,12 @@ function CampaignsTab({ campaigns, setCampaigns }: {
                         className="text-xs font-medium text-emerald-400 hover:text-emerald-300 active:text-emerald-500 transition-colors duration-150"
                       >
                         Dashboard →
+                      </Link>
+                      <Link
+                        href={`/admin/campaigns/${c.slug}/photos`}
+                        className="ml-4 text-xs font-medium text-emerald-400 hover:text-emerald-300 active:text-emerald-500 transition-colors duration-150"
+                      >
+                        Photos →
                       </Link>
                     </td>
                   </tr>
