@@ -730,3 +730,112 @@ async def export_dashboard_pdf(
         media_type="application/pdf",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
+
+
+# Every campaign photo in one read-only list, for the admin photo gallery. Hidden photos
+# are already removed from their source rows (see content_flags._HIDE_HANDLERS) and
+# flagged trash reports are excluded here. When one URL is stored in more than one place
+# (a contribution's photo is usually also on its cleanups row), the lowest priority wins.
+_PHOTOS_SQL = """
+WITH logs AS (
+    SELECT cl.id, cl.image_urls, cl.route_photos, cl.created_at, cl.submitted_by_user_id,
+           ev.cleanup_event_id AS event_id
+    FROM cleanups cl
+    LEFT JOIN LATERAL (
+        SELECT cleanup_event_id FROM contributions
+        WHERE cleanup_id = cl.id AND cleanup_event_id IS NOT NULL LIMIT 1
+    ) ev ON true
+    WHERE cl.campaign_id = :campaign_id AND NOT cl.is_group_event
+),
+photos AS (
+    SELECT u.url, 'event_header' AS kind, 'group' AS scope, 1 AS priority,
+           COALESCE(cl.scheduled_start, cl.created_at) AS taken_at, cl.id AS event_id,
+           cl.submitted_by_user_id AS user_id, NULL::uuid AS group_id,
+           'cleanup_log_photo' AS content_type, cl.id AS content_id
+    FROM cleanups cl CROSS JOIN LATERAL unnest(cl.image_urls) AS u(url)
+    WHERE cl.campaign_id = :campaign_id AND cl.is_group_event
+
+    UNION ALL
+    SELECT p.photo_url, 'event', 'group', 2, p.created_at, cl.id, p.user_id, NULL::uuid,
+           'cleanup_event_photo', p.id
+    FROM cleanup_event_photos p JOIN cleanups cl ON cl.id = p.cleanup_id
+    WHERE cl.campaign_id = :campaign_id
+
+    UNION ALL
+    SELECT r.value->>'url', 'route', CASE WHEN l.event_id IS NULL THEN 'individual' ELSE 'group' END, 3,
+           l.created_at, l.event_id, l.submitted_by_user_id, NULL::uuid, NULL::text, NULL::uuid
+    FROM logs l CROSS JOIN LATERAL jsonb_array_elements(
+        CASE WHEN jsonb_typeof(l.route_photos) = 'array' THEN l.route_photos ELSE '[]'::jsonb END
+    ) AS r(value)
+
+    UNION ALL
+    SELECT u.url, CASE WHEN l.event_id IS NULL THEN 'individual' ELSE 'event' END,
+           CASE WHEN l.event_id IS NULL THEN 'individual' ELSE 'group' END, 4,
+           l.created_at, l.event_id, l.submitted_by_user_id, NULL::uuid, 'cleanup_log_photo', l.id
+    FROM logs l CROSS JOIN LATERAL unnest(l.image_urls) AS u(url)
+
+    UNION ALL
+    SELECT c.photo_url, CASE WHEN c.cleanup_event_id IS NULL THEN 'individual' ELSE 'event' END,
+           CASE WHEN c.cleanup_event_id IS NULL THEN 'individual' ELSE 'group' END, 5,
+           c.submitted_at, c.cleanup_event_id, c.user_id, c.group_id, 'contribution_photo', c.id
+    FROM contributions c
+    WHERE c.campaign_id = :campaign_id AND c.photo_url IS NOT NULL
+
+    UNION ALL
+    SELECT r.before_photo_url, 'report_before', NULL, 6, r.reported_at, NULL::uuid,
+           r.claimed_by_user_id, NULL::uuid, NULL::text, NULL::uuid
+    FROM problem_reports r
+    WHERE r.campaign_id = :campaign_id AND r.status <> 'flagged' AND r.before_photo_url IS NOT NULL
+
+    UNION ALL
+    -- The claim flow appends the after photo to the end of image_urls.
+    SELECT u.url,
+           CASE WHEN r.before_photo_url IS NOT NULL AND r.status IN ('addressed', 'verified')
+                     AND u.position = cardinality(r.image_urls) AND u.position > 1
+                THEN 'report_after' ELSE 'report' END,
+           NULL, 7, r.reported_at, NULL::uuid, r.submitted_by_user_id, NULL::uuid,
+           'problem_report', r.id
+    FROM problem_reports r CROSS JOIN LATERAL unnest(r.image_urls) WITH ORDINALITY AS u(url, position)
+    WHERE r.campaign_id = :campaign_id AND r.status <> 'flagged'
+),
+unique_photos AS (
+    SELECT DISTINCT ON (url) * FROM photos WHERE url <> '' ORDER BY url, priority, taken_at
+)
+SELECT p.url, p.kind, p.scope, p.taken_at, e.title AS event_title,
+       g.id AS group_id, g.name AS group_name,
+       COALESCE(pr.display_name, pr.username) AS uploaded_by,
+       EXISTS (
+           SELECT 1 FROM content_flags f
+           WHERE f.content_type = p.content_type AND f.content_id = p.content_id
+             AND f.photo_url = p.url AND f.resolved_at IS NULL
+       ) AS flagged
+FROM unique_photos p
+LEFT JOIN cleanups e ON e.id = p.event_id
+LEFT JOIN groups g ON g.id = COALESCE(e.group_id, p.group_id)
+LEFT JOIN profiles pr ON pr.id = p.user_id
+ORDER BY p.taken_at DESC NULLS LAST
+"""
+
+
+@router.get("/photos")
+async def list_campaign_photos(
+    campaign_id: UUID,
+    viewer_user_id: UUID = Query(...),
+    db: AsyncSession = Depends(get_db),
+):
+    await _require_site_admin(db, viewer_user_id)
+    result = await db.execute(text(_PHOTOS_SQL), {"campaign_id": str(campaign_id)})
+    return [
+        {
+            "url": r.url,
+            "kind": r.kind,
+            "scope": r.scope,
+            "taken_at": r.taken_at.isoformat() if r.taken_at else None,
+            "event_title": r.event_title,
+            "group_id": str(r.group_id) if r.group_id else None,
+            "group_name": r.group_name,
+            "uploaded_by": r.uploaded_by,
+            "flagged": r.flagged,
+        }
+        for r in result.fetchall()
+    ]
